@@ -1,0 +1,910 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HARDENED PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'emmanueloffei0510@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function authEmailKey() {
+      return authEmailLower().replace('[^a-z0-9]', '_');
+    }
+
+    function isAuthorizedExaminerEmail() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())) &&
+        get(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.email == authEmailLower() &&
+        get(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.status != 'revoked';
+    }
+
+    function isVerifiedExaminer() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/verifiedExaminers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/verifiedExaminers/$(request.auth.uid)).data.status == 'verified' &&
+        (isAdmin() || isAuthorizedExaminerEmail());
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidMomoNetwork(val) {
+      return val is string && (val == 'MTN MoMo' || val == 'Telecel Cash');
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+    function isValidAdminUser(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.uid == adminId &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.email, 150) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuthorizedExaminer(data, emailKey) {
+      return data.keys().hasAll([
+          'emailKey', 'email', 'fullName', 'subjectSpecialty',
+          'examinerCode', 'status', 'addedByUid', 'addedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'emailKey', 'email', 'fullName', 'subjectSpecialty',
+          'ntcLicenseNumber', 'momoNetwork', 'momoNumber', 'examinerCode', 'status', 'userUid',
+          'addedByUid', 'addedByEmail', 'activatedAt', 'revokedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.emailKey == emailKey &&
+        isValidId(data.emailKey) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 120 &&
+        data.email == data.email.lower() &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 100 &&
+        (data.subjectSpecialty == 'English Language Paper 2' || data.subjectSpecialty == 'Core Maths Paper 2') &&
+        isOptionalString(data, 'ntcLicenseNumber', 40) &&
+        (!('momoNetwork' in data) || isValidMomoNetwork(data.momoNetwork)) &&
+        isOptionalString(data, 'momoNumber', 24) &&
+        isNonEmptyString(data.examinerCode, 32) &&
+        (data.status == 'pending_login' || data.status == 'active' || data.status == 'revoked') &&
+        (!('userUid' in data) || isValidId(data.userUid)) &&
+        isValidId(data.addedByUid) &&
+        isNonEmptyString(data.addedByEmail, 150) &&
+        (!('activatedAt' in data) || isValidTimestamp(data.activatedAt)) &&
+        (!('revokedAt' in data) || isValidTimestamp(data.revokedAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'examinerStatus', 'credits', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'examinerStatus',
+          'examinerCode', 'subjectSpecialty', 'ntcLicenseNumber', 'region', 'momoNetwork', 'momoNumber',
+          'credits', 'aiCredits', 'humanCredits',
+          'freeEnglishDiagnosticUsed', 'freeMathsDiagnosticUsed', 'hasPurchasedAiPack',
+          'referralCode', 'referredByCode', 'notifyOnScriptMarked', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.email, 150) &&
+        isNonEmptyString(data.displayName, 100) &&
+        (data.role == 'student' || data.role == 'examiner' || data.role == 'admin') &&
+        (data.examinerStatus == 'none' || data.examinerStatus == 'pending_kyc' || data.examinerStatus == 'verified' || data.examinerStatus == 'paused') &&
+        isOptionalString(data, 'examinerCode', 32) &&
+        isOptionalString(data, 'subjectSpecialty', 60) &&
+        isOptionalString(data, 'ntcLicenseNumber', 40) &&
+        isOptionalString(data, 'region', 60) &&
+        (!('momoNetwork' in data) || isValidMomoNetwork(data.momoNetwork)) &&
+        isOptionalString(data, 'momoNumber', 24) &&
+        data.credits is int &&
+        data.credits >= 0 &&
+        data.credits <= 500 &&
+        (!('aiCredits' in data) || (data.aiCredits is int && data.aiCredits >= 0 && data.aiCredits <= 500)) &&
+        (!('humanCredits' in data) || (data.humanCredits is int && data.humanCredits >= 0 && data.humanCredits <= 500)) &&
+        (!('freeEnglishDiagnosticUsed' in data) || data.freeEnglishDiagnosticUsed is bool) &&
+        (!('freeMathsDiagnosticUsed' in data) || data.freeMathsDiagnosticUsed is bool) &&
+        (!('hasPurchasedAiPack' in data) || data.hasPurchasedAiPack is bool) &&
+        isOptionalString(data, 'referralCode', 40) &&
+        isOptionalString(data, 'referredByCode', 40) &&
+        (!('notifyOnScriptMarked' in data) || data.notifyOnScriptMarked is bool) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExaminer(data, examinerUid) {
+      return data.keys().hasAll([
+          'uid', 'examinerCode', 'name', 'subjectSpecialty', 'region',
+          'momoNetwork', 'status', 'scriptsMarkedToday', 'scriptsMarkedTotal',
+          'avgTurnaroundHours', 'qaAccuracyPct', 'pendingPayoutGhs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'examinerCode', 'name', 'subjectSpecialty', 'ntcLicenseNumber', 'region',
+          'momoNetwork', 'momoNumber', 'status', 'scriptsMarkedToday',
+          'scriptsMarkedTotal', 'avgTurnaroundHours', 'qaAccuracyPct',
+          'pendingPayoutGhs', 'lastApprovedScriptId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == examinerUid &&
+        isValidId(data.uid) &&
+        isOptionalString(data, 'email', 150) &&
+        isNonEmptyString(data.examinerCode, 32) &&
+        isNonEmptyString(data.name, 100) &&
+        (data.subjectSpecialty == 'English Language Paper 2' || data.subjectSpecialty == 'Core Maths Paper 2') &&
+        isOptionalString(data, 'ntcLicenseNumber', 40) &&
+        isNonEmptyString(data.region, 60) &&
+        isValidMomoNetwork(data.momoNetwork) &&
+        isOptionalString(data, 'momoNumber', 24) &&
+        (data.status == 'pending_kyc' || data.status == 'verified' || data.status == 'paused') &&
+        data.scriptsMarkedToday is int && data.scriptsMarkedToday >= 0 && data.scriptsMarkedToday <= 500 &&
+        data.scriptsMarkedTotal is int && data.scriptsMarkedTotal >= 0 && data.scriptsMarkedTotal <= 100000 &&
+        data.avgTurnaroundHours is number && data.avgTurnaroundHours >= 0 && data.avgTurnaroundHours <= 72 &&
+        data.qaAccuracyPct is number && data.qaAccuracyPct >= 0 && data.qaAccuracyPct <= 100 &&
+        data.pendingPayoutGhs is int && data.pendingPayoutGhs >= 0 && data.pendingPayoutGhs <= 100000 &&
+        (!('lastApprovedScriptId' in data) || isValidId(data.lastApprovedScriptId)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoema(coema) {
+      return coema is map &&
+        coema.keys().hasAll(['content', 'organisation', 'expression', 'mechanicalAccuracy']) &&
+        coema.keys().hasOnly(['content', 'organisation', 'expression', 'mechanicalAccuracy']) &&
+        coema.content is int && coema.content >= 0 && coema.content <= 10 &&
+        coema.organisation is int && coema.organisation >= 0 && coema.organisation <= 10 &&
+        coema.expression is int && coema.expression >= 0 && coema.expression <= 20 &&
+        coema.mechanicalAccuracy is int && coema.mechanicalAccuracy >= 0 && coema.mechanicalAccuracy <= 10;
+    }
+
+    function isValidSheetContent(sheet) {
+      return sheet is map &&
+        sheet.keys().hasAll(['lines']) &&
+        sheet.keys().hasOnly(['headerRight', 'title', 'lines']) &&
+        isOptionalString(sheet, 'headerRight', 120) &&
+        isOptionalString(sheet, 'title', 160) &&
+        sheet.lines is list &&
+        sheet.lines.size() <= 60 &&
+        (sheet.lines.size() == 0 || (sheet.lines[0] is string && sheet.lines[0].size() <= 400));
+    }
+
+    function isValidVoiceNote(vn) {
+      return vn is map &&
+        vn.keys().hasAll(['durationSec', 'examinerCode', 'summaryTranscript']) &&
+        vn.keys().hasOnly(['durationSec', 'examinerCode', 'summaryTranscript', 'audioDataUrl']) &&
+        vn.durationSec is int && vn.durationSec >= 1 && vn.durationSec <= 95 &&
+        isNonEmptyString(vn.examinerCode, 80) &&
+        isNonEmptyString(vn.summaryTranscript, 2000) &&
+        isOptionalString(vn, 'audioDataUrl', 450000);
+    }
+
+    function isValidUploadedImageUrls(urls) {
+      return urls is list &&
+        urls.size() >= 1 &&
+        urls.size() <= 4 &&
+        (urls.size() < 1 || (urls[0] is string && urls[0].size() >= 1 && urls[0].size() <= 260000)) &&
+        (urls.size() < 2 || (urls[1] is string && urls[1].size() >= 1 && urls[1].size() <= 260000)) &&
+        (urls.size() < 3 || (urls[2] is string && urls[2].size() >= 1 && urls[2].size() <= 260000)) &&
+        (urls.size() < 4 || (urls[3] is string && urls[3].size() >= 1 && urls[3].size() <= 260000));
+    }
+
+    function isValidScript(data, scriptId) {
+      return data.keys().hasAll([
+          'id', 'code', 'studentUid', 'exam', 'subject', 'shortSubject',
+          'question', 'status', 'annotations', 'errorNotes',
+          'aiDraftGenerated', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'code', 'studentUid', 'exam', 'subject', 'shortSubject', 'markingMode',
+          'question', 'status', 'assignedExaminerUid', 'assignedExaminerCode',
+          'uploadedImageUrl', 'uploadedImageUrls', 'sheetContent', 'annotations', 'coema',
+          'mathsSteps', 'errorNotes', 'voiceNote', 'examinerRemarks',
+          'aiDraftGenerated', 'createdAt', 'updatedAt', 'markedAt'
+        ]) &&
+        data.id == scriptId &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.code, 24) &&
+        isValidId(data.studentUid) &&
+        (data.exam == 'WASSCE / NovDec' || data.exam == 'BECE') &&
+        (data.subject == 'English Language Paper 2' || data.subject == 'Core Maths Paper 2') &&
+        (data.shortSubject == 'English Essay' || data.shortSubject == 'Core Maths Theory') &&
+        (!('markingMode' in data) || data.markingMode == 'ai_only' || data.markingMode == 'human_verified') &&
+        data.question is string && data.question.size() >= 10 && data.question.size() <= 1500 &&
+        (data.status == 'in_review' || data.status == 'marked') &&
+        isOptionalString(data, 'assignedExaminerUid', 128) &&
+        isOptionalString(data, 'assignedExaminerCode', 40) &&
+        isOptionalString(data, 'uploadedImageUrl', 600000) &&
+        (!('uploadedImageUrls' in data) || isValidUploadedImageUrls(data.uploadedImageUrls)) &&
+        (!('sheetContent' in data) || isValidSheetContent(data.sheetContent)) &&
+        data.annotations is list && data.annotations.size() <= 40 &&
+        (data.annotations.size() == 0 || data.annotations[0] is map) &&
+        (!('coema' in data) || isValidCoema(data.coema)) &&
+        (!('mathsSteps' in data) || (data.mathsSteps is list && data.mathsSteps.size() <= 20 && (data.mathsSteps.size() == 0 || data.mathsSteps[0] is map))) &&
+        data.errorNotes is list && data.errorNotes.size() <= 20 &&
+        (data.errorNotes.size() == 0 || data.errorNotes[0] is map) &&
+        (!('voiceNote' in data) || isValidVoiceNote(data.voiceNote)) &&
+        isOptionalString(data, 'examinerRemarks', 2000) &&
+        data.aiDraftGenerated is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt) &&
+        (!('markedAt' in data) || isValidTimestamp(data.markedAt));
+    }
+
+    function isValidPayoutBatch(data, batchId) {
+      return data.keys().hasAll([
+          'id', 'examinerUid', 'examinerCode', 'examinerName',
+          'scriptsCount', 'amountGhs', 'network', 'momoNumber',
+          'status', 'requestedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'examinerUid', 'examinerCode', 'examinerName',
+          'scriptsCount', 'amountGhs', 'network', 'momoNumber',
+          'status', 'requestedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == batchId &&
+        isValidId(data.id) &&
+        isValidId(data.examinerUid) &&
+        isNonEmptyString(data.examinerCode, 32) &&
+        isNonEmptyString(data.examinerName, 100) &&
+        data.scriptsCount is int && data.scriptsCount >= 1 && data.scriptsCount <= 1000 &&
+        data.amountGhs is int && data.amountGhs == data.scriptsCount * 6 &&
+        isValidMomoNetwork(data.network) &&
+        isNonEmptyString(data.momoNumber, 24) &&
+        (data.status == 'pending' || data.status == 'disbursed') &&
+        isNonEmptyString(data.requestedAt, 60) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id', 'ticketCode', 'userUid', 'senderName', 'senderEmail',
+          'topic', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketCode', 'userUid', 'senderName', 'senderEmail',
+          'topic', 'scriptCode', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == ticketId &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.ticketCode, 24) &&
+        isValidId(data.userUid) &&
+        isNonEmptyString(data.senderName, 100) &&
+        isNonEmptyString(data.senderEmail, 150) &&
+        (
+          data.topic == 'Payment / MoMo' ||
+          data.topic == 'Script Marking' ||
+          data.topic == 'Examiner Inquiry' ||
+          data.topic == 'Technical Issue' ||
+          data.topic == 'Other'
+        ) &&
+        isOptionalString(data, 'scriptCode', 32) &&
+        data.message is string && data.message.size() >= 8 && data.message.size() <= 2000 &&
+        (data.status == 'open' || data.status == 'resolved') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentReceipt(data, reference) {
+      return data.keys().hasAll([
+          'reference', 'userUid', 'packId', 'scriptsCount',
+          'amountGhs', 'currency', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'userUid', 'packId', 'scriptsCount', 'aiCredits', 'humanCredits',
+          'amountGhs', 'currency', 'status', 'createdAt'
+        ]) &&
+        data.reference == reference &&
+        isValidId(data.reference) &&
+        isValidId(data.userUid) &&
+        (!('aiCredits' in data) || (data.aiCredits is int && data.aiCredits >= 0 && data.aiCredits <= 500)) &&
+        (!('humanCredits' in data) || (data.humanCredits is int && data.humanCredits >= 0 && data.humanCredits <= 500)) &&
+        (
+          (data.packId == 'ai_practice' && data.scriptsCount == 15 && data.amountGhs == 45) ||
+          (data.packId == 'single' && data.scriptsCount == 1 && data.amountGhs == 20) ||
+          (data.packId == 'exam_pack' && data.scriptsCount == 8 && data.amountGhs == 135) ||
+          (data.packId == 'distinction_pass' && data.scriptsCount == 26 && data.amountGhs == 260)
+        ) &&
+        data.currency == 'GHS' &&
+        data.status == 'verified' &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReferral(data, referralId) {
+      return data.keys().hasAll([
+          'id', 'referrerUid', 'referrerCode', 'friendLabel',
+          'status', 'rewardHumanCredits', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'referrerUid', 'referrerCode', 'friendLabel', 'friendUid',
+          'status', 'packId', 'rewardHumanCredits', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == referralId &&
+        isValidId(data.id) &&
+        isValidId(data.referrerUid) &&
+        isNonEmptyString(data.referrerCode, 40) &&
+        isNonEmptyString(data.friendLabel, 80) &&
+        (!('friendUid' in data) || isValidId(data.friendUid)) &&
+        (data.status == 'invited' || data.status == 'signed_up' || data.status == 'pack_bought') &&
+        (!('packId' in data) || data.packId == 'exam_pack') &&
+        data.rewardHumanCredits is int &&
+        (data.rewardHumanCredits == 0 || data.rewardHumanCredits == 1) &&
+        (
+          (data.status != 'pack_bought' && data.rewardHumanCredits == 0) ||
+          (data.status == 'pack_bought' && 'packId' in data && data.packId == 'exam_pack' && data.rewardHumanCredits == 1)
+        ) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrainingLogSnapshot(snap) {
+      return snap is map &&
+        snap.keys().hasAll([
+          'generated', 'transcription', 'totalScore', 'maxScore',
+          'annotations', 'errorNotes', 'examinerSummary'
+        ]) &&
+        snap.keys().hasOnly([
+          'generated', 'transcription', 'totalScore', 'maxScore',
+          'coema', 'mathsSteps', 'annotations', 'errorNotes', 'examinerSummary'
+        ]) &&
+        snap.generated is bool &&
+        snap.transcription is list && snap.transcription.size() <= 60 &&
+        (snap.transcription.size() == 0 || (snap.transcription[0] is string && snap.transcription[0].size() <= 400)) &&
+        snap.totalScore is int && snap.totalScore >= 0 && snap.totalScore <= 200 &&
+        snap.maxScore is int && snap.maxScore >= 0 && snap.maxScore <= 200 &&
+        (!('coema' in snap) || isValidCoema(snap.coema)) &&
+        (!('mathsSteps' in snap) || (snap.mathsSteps is list && snap.mathsSteps.size() <= 20 && (snap.mathsSteps.size() == 0 || snap.mathsSteps[0] is map))) &&
+        snap.annotations is list && snap.annotations.size() <= 40 &&
+        (snap.annotations.size() == 0 || snap.annotations[0] is map) &&
+        snap.errorNotes is list && snap.errorNotes.size() <= 20 &&
+        (snap.errorNotes.size() == 0 || snap.errorNotes[0] is map) &&
+        snap.examinerSummary is string && snap.examinerSummary.size() <= 2000;
+    }
+
+    function isValidTrainingLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'timestamp', 'scriptId', 'scriptCode', 'examinerUid', 'examinerCode',
+          'exam', 'subject', 'question_text', 'script_image_ref',
+          'ai_draft', 'human_final', 'score_delta', 'was_edited', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'timestamp', 'scriptId', 'scriptCode', 'examinerUid', 'examinerCode',
+          'exam', 'subject', 'question_text', 'script_image_ref',
+          'ai_draft', 'human_final', 'score_delta', 'was_edited', 'createdAt'
+        ]) &&
+        data.id == logId &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.timestamp, 40) &&
+        isValidId(data.scriptId) &&
+        isNonEmptyString(data.scriptCode, 24) &&
+        isValidId(data.examinerUid) &&
+        isNonEmptyString(data.examinerCode, 32) &&
+        (data.exam == 'WASSCE / NovDec' || data.exam == 'BECE') &&
+        (data.subject == 'English Language Paper 2' || data.subject == 'Core Maths Paper 2') &&
+        isNonEmptyString(data.question_text, 1500) &&
+        isNonEmptyString(data.script_image_ref, 120) &&
+        isValidTrainingLogSnapshot(data.ai_draft) &&
+        isValidTrainingLogSnapshot(data.human_final) &&
+        data.score_delta is int &&
+        data.score_delta == data.human_final.totalScore - data.ai_draft.totalScore &&
+        data.was_edited is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. Admins registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(adminId) && isValidAdminUser(incoming(), adminId) && incoming().createdAt == request.time && isAdmin();
+      allow update: if isValidId(adminId) && isValidAdminUser(incoming(), adminId) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && isAdmin();
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // 2. Admin-Managed Authorized Examiners Allowlist (Master Source of Truth for Examiner RBAC)
+    match /authorizedExaminers/{emailKey} {
+      allow get: if isValidId(emailKey) && isVerifiedUser() && (isAdmin() || emailKey == authEmailKey());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(emailKey) &&
+        isVerifiedUser() &&
+        isValidAuthorizedExaminer(incoming(), emailKey) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().status == 'pending_login' &&
+        incoming().addedByUid == request.auth.uid &&
+        incoming().addedByEmail == authEmailLower() &&
+        isAdmin();
+      allow update: if isValidId(emailKey) &&
+        isVerifiedUser() &&
+        isValidAuthorizedExaminer(incoming(), emailKey) &&
+        incoming().emailKey == existing().emailKey &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            // Action: Pre-authorized examiner activates their own allowlist entry on first login
+            emailKey == authEmailKey() &&
+            existing().email == authEmailLower() &&
+            existing().status == 'pending_login' &&
+            incoming().status == 'active' &&
+            incoming().userUid == request.auth.uid &&
+            incoming().activatedAt == request.time &&
+            incoming().fullName == existing().fullName &&
+            incoming().subjectSpecialty == existing().subjectSpecialty &&
+            incoming().examinerCode == existing().examinerCode &&
+            incoming().addedByUid == existing().addedByUid &&
+            incoming().addedByEmail == existing().addedByEmail &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'userUid', 'activatedAt', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/verifiedExaminers/$(request.auth.uid))
+          )
+        );
+      allow delete: if isValidId(emailKey) && isAdmin();
+    }
+
+    // 3. Private User Profiles (PII isolated to owner or Admin; public signups strictly default to 'student')
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            // Public signup strictly defaults to 'student' with lifetime cap of 2 free AI checks & 0 human credits
+            request.auth.uid == userId &&
+            incoming().email.lower() == authEmailLower() &&
+            incoming().role == 'student' &&
+            incoming().examinerStatus == 'none' &&
+            incoming().aiCredits == 2 &&
+            incoming().humanCredits == 0 &&
+            incoming().credits == 2 &&
+            (!('freeEnglishDiagnosticUsed' in incoming()) || incoming().freeEnglishDiagnosticUsed == false) &&
+            (!('freeMathsDiagnosticUsed' in incoming()) || incoming().freeMathsDiagnosticUsed == false) &&
+            (!('hasPurchasedAiPack' in incoming()) || incoming().hasPurchasedAiPack == false)
+          ) || (
+            // Pre-authorized examiner auto-assigned 'examiner' role on first login
+            request.auth.uid == userId &&
+            incoming().email.lower() == authEmailLower() &&
+            incoming().role == 'examiner' &&
+            incoming().examinerStatus == 'verified' &&
+            incoming().aiCredits == 2 &&
+            incoming().humanCredits == 0 &&
+            incoming().credits == 2 &&
+            (!('freeEnglishDiagnosticUsed' in incoming()) || incoming().freeEnglishDiagnosticUsed == false) &&
+            (!('freeMathsDiagnosticUsed' in incoming()) || incoming().freeMathsDiagnosticUsed == false) &&
+            (!('hasPurchasedAiPack' in incoming()) || incoming().hasPurchasedAiPack == false) &&
+            isAuthorizedExaminerEmail() &&
+            existsAfter(/databases/$(database)/documents/verifiedExaminers/$(userId)) &&
+            getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.status == 'active' &&
+            getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.userUid == userId
+          )
+        );
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().email == existing().email && (
+              // Action: One-time migration of legacy user profiles to Dual-Credit Wallet (2 free AI checks, 0 Human credits)
+              (
+                !('aiCredits' in existing()) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'aiCredits', 'humanCredits', 'credits',
+                  'freeEnglishDiagnosticUsed', 'freeMathsDiagnosticUsed',
+                  'hasPurchasedAiPack', 'referralCode', 'updatedAt'
+                ]) &&
+                incoming().aiCredits == 2 &&
+                incoming().humanCredits == 0 &&
+                incoming().credits == 2 &&
+                (!('freeEnglishDiagnosticUsed' in incoming()) || incoming().freeEnglishDiagnosticUsed == false) &&
+                (!('freeMathsDiagnosticUsed' in incoming()) || incoming().freeMathsDiagnosticUsed == false) &&
+                (!('hasPurchasedAiPack' in incoming()) || incoming().hasPurchasedAiPack == false)
+              ) ||
+              // Action: Backfill personal referral code once if absent
+              (
+                !('referralCode' in existing()) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'updatedAt']) &&
+                'referralCode' in incoming() &&
+                isNonEmptyString(incoming().referralCode, 40)
+              ) ||
+              // Action: Deduct exactly 1 AI Diagnostic Credit when submitting an AI-Only script check
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'aiCredits', 'credits', 'freeEnglishDiagnosticUsed', 'freeMathsDiagnosticUsed', 'updatedAt'
+                ]) &&
+                'aiCredits' in existing() &&
+                existing().aiCredits >= 1 &&
+                incoming().aiCredits == existing().aiCredits - 1 &&
+                (
+                  (!('humanCredits' in existing()) && incoming().credits == incoming().aiCredits) ||
+                  ('humanCredits' in existing() && incoming().credits == incoming().aiCredits + existing().humanCredits)
+                ) &&
+                (
+                  !('freeEnglishDiagnosticUsed' in existing()) ||
+                  !existing().freeEnglishDiagnosticUsed ||
+                  incoming().freeEnglishDiagnosticUsed == true
+                ) &&
+                (
+                  !('freeMathsDiagnosticUsed' in existing()) ||
+                  !existing().freeMathsDiagnosticUsed ||
+                  incoming().freeMathsDiagnosticUsed == true
+                )
+              ) ||
+              // Action: Deduct exactly 1 Human Examiner Credit when submitting or upgrading a Human-Verified script
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['humanCredits', 'credits', 'updatedAt']) &&
+                'humanCredits' in existing() &&
+                existing().humanCredits >= 1 &&
+                incoming().humanCredits == existing().humanCredits - 1 &&
+                (
+                  (!('aiCredits' in existing()) && incoming().credits == incoming().humanCredits) ||
+                  ('aiCredits' in existing() && incoming().credits == existing().aiCredits + incoming().humanCredits)
+                )
+              ) ||
+              // Action: Update display name
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+              ) ||
+              // Action: Toggle push notifications for marked scripts
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['notifyOnScriptMarked', 'updatedAt'])
+              ) ||
+              // Action: Pre-authorized examiner claims 'examiner' role on login (atomically with verifiedExaminers)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'role', 'examinerStatus', 'examinerCode', 'subjectSpecialty', 'ntcLicenseNumber',
+                  'momoNetwork', 'momoNumber', 'updatedAt'
+                ]) &&
+                existing().role == 'student' &&
+                incoming().role == 'examiner' &&
+                incoming().examinerStatus == 'verified' &&
+                isAuthorizedExaminerEmail() &&
+                existsAfter(/databases/$(database)/documents/verifiedExaminers/$(userId)) &&
+                getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.status == 'active' &&
+                getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.userUid == userId
+              ) ||
+              // Action: Self-downgrade to student if examiner access was revoked
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['role', 'examinerStatus', 'updatedAt']) &&
+                existing().role == 'examiner' &&
+                incoming().role == 'student' &&
+                incoming().examinerStatus == 'none' &&
+                !isAuthorizedExaminerEmail()
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 4. WAEC Examiner Roster & Earnings (Admin-authorized only; public signup strictly blocked)
+    match /verifiedExaminers/{examinerUid} {
+      allow get: if isValidId(examinerUid) && isVerifiedUser() && (request.auth.uid == examinerUid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.uid == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(examinerUid) &&
+        isVerifiedUser() &&
+        isValidExaminer(incoming(), examinerUid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            // Pre-authorized examiner initializes their own roster profile atomically on login
+            request.auth.uid == examinerUid &&
+            incoming().status == 'verified' &&
+            incoming().scriptsMarkedToday == 0 &&
+            incoming().scriptsMarkedTotal == 0 &&
+            incoming().pendingPayoutGhs == 0 &&
+            !('lastApprovedScriptId' in incoming()) &&
+            isAuthorizedExaminerEmail() &&
+            (
+              !('momoNumber' in incoming()) ||
+              (
+                'momoNumber' in get(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data &&
+                incoming().momoNumber == get(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.momoNumber
+              )
+            ) &&
+            getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.status == 'active' &&
+            getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.userUid == examinerUid
+          )
+        );
+      allow update: if isValidId(examinerUid) &&
+        isVerifiedUser() &&
+        isValidExaminer(incoming(), examinerUid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            // Action: Active authorized examiner increments earnings by +GHS 6 ONLY atomically with approving an in_review script
+            request.auth.uid == examinerUid &&
+            existing().status == 'verified' &&
+            incoming().status == 'verified' &&
+            isAuthorizedExaminerEmail() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'scriptsMarkedToday', 'scriptsMarkedTotal', 'pendingPayoutGhs',
+              'lastApprovedScriptId', 'updatedAt'
+            ]) &&
+            incoming().scriptsMarkedToday == existing().scriptsMarkedToday + 1 &&
+            incoming().scriptsMarkedTotal == existing().scriptsMarkedTotal + 1 &&
+            incoming().pendingPayoutGhs == existing().pendingPayoutGhs + 6 &&
+            'lastApprovedScriptId' in incoming() &&
+            isValidId(incoming().lastApprovedScriptId) &&
+            (!('lastApprovedScriptId' in existing()) || incoming().lastApprovedScriptId != existing().lastApprovedScriptId) &&
+            exists(/databases/$(database)/documents/scripts/$(incoming().lastApprovedScriptId)) &&
+            get(/databases/$(database)/documents/scripts/$(incoming().lastApprovedScriptId)).data.status == 'in_review' &&
+            getAfter(/databases/$(database)/documents/scripts/$(incoming().lastApprovedScriptId)).data.status == 'marked' &&
+            getAfter(/databases/$(database)/documents/scripts/$(incoming().lastApprovedScriptId)).data.assignedExaminerUid == request.auth.uid
+          ) || (
+            // Action: Re-authorized examiner re-activates a previously paused record on login
+            request.auth.uid == examinerUid &&
+            existing().status == 'paused' &&
+            incoming().status == 'verified' &&
+            isAuthorizedExaminerEmail() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'subjectSpecialty', 'ntcLicenseNumber', 'momoNetwork', 'momoNumber', 'updatedAt'
+            ]) &&
+            (
+              !('momoNumber' in incoming()) ||
+              incoming().momoNumber == existing().momoNumber ||
+              (
+                'momoNumber' in get(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data &&
+                incoming().momoNumber == get(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.momoNumber
+              )
+            ) &&
+            getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.status == 'active' &&
+            getAfter(/databases/$(database)/documents/authorizedExaminers/$(authEmailKey())).data.userUid == examinerUid
+          )
+        );
+      allow delete: if isValidId(examinerUid) && isAdmin();
+    }
+
+    // 5. Anonymized WAEC Paper 2 Scripts (No PII stored here)
+    match /scripts/{scriptId} {
+      allow get: if isValidId(scriptId) && isVerifiedUser() && (
+        resource.data.studentUid == request.auth.uid ||
+        isAdmin() ||
+        (isVerifiedExaminer() && (resource.data.status == 'in_review' || resource.data.assignedExaminerUid == request.auth.uid))
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.studentUid == request.auth.uid ||
+        resource.data.assignedExaminerUid == request.auth.uid ||
+        isBootstrapAdmin()
+      );
+      allow create: if isValidId(scriptId) &&
+        isVerifiedUser() &&
+        isValidScript(incoming(), scriptId) &&
+        incoming().studentUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+          isAdmin() || (
+            !('voiceNote' in incoming()) &&
+            !('assignedExaminerUid' in incoming()) &&
+            !('assignedExaminerCode' in incoming()) && (
+              (
+                (!('markingMode' in incoming()) || incoming().markingMode == 'human_verified') &&
+                incoming().status == 'in_review' &&
+                !('markedAt' in incoming())
+              ) || (
+                incoming().markingMode == 'ai_only' &&
+                incoming().status == 'marked' &&
+                incoming().markedAt == request.time
+              )
+            )
+          )
+        );
+      allow update: if isValidId(scriptId) &&
+        isVerifiedUser() &&
+        isValidScript(incoming(), scriptId) &&
+        incoming().id == existing().id &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            // Action: Active authorized examiner approves and returns an in_review script (terminal lock once marked, anti-hijack)
+            existing().status == 'in_review' &&
+            incoming().status == 'marked' &&
+            (!('assignedExaminerUid' in existing()) || existing().assignedExaminerUid == request.auth.uid) &&
+            incoming().assignedExaminerUid == request.auth.uid &&
+            incoming().markedAt == request.time &&
+            incoming().code == existing().code &&
+            incoming().exam == existing().exam &&
+            incoming().subject == existing().subject &&
+            incoming().shortSubject == existing().shortSubject &&
+            incoming().question == existing().question &&
+            isVerifiedExaminer() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedExaminerUid', 'assignedExaminerCode',
+              'annotations', 'coema', 'mathsSteps', 'errorNotes',
+              'voiceNote', 'examinerRemarks', 'markedAt', 'updatedAt'
+            ])
+          ) || (
+            // Action: Student upgrades their own AI-Only script to Human-Verified examiner marking (uses 1 Human Credit atomically)
+            request.auth.uid == existing().studentUid &&
+            existing().markingMode == 'ai_only' &&
+            existing().status == 'marked' &&
+            incoming().markingMode == 'human_verified' &&
+            incoming().status == 'in_review' &&
+            !('voiceNote' in incoming()) &&
+            !('assignedExaminerUid' in incoming()) &&
+            !('assignedExaminerCode' in incoming()) &&
+            incoming().code == existing().code &&
+            incoming().exam == existing().exam &&
+            incoming().subject == existing().subject &&
+            incoming().shortSubject == existing().shortSubject &&
+            incoming().question == existing().question &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['markingMode', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(scriptId) && isAdmin();
+    }
+
+    // 6. Examiner MoMo Payout Batches (Admin-only creation & disbursement)
+    match /payoutBatches/{batchId} {
+      allow get: if isValidId(batchId) && isVerifiedUser() && (resource.data.examinerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.examinerUid == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(batchId) &&
+        isVerifiedUser() &&
+        isAdmin() &&
+        isValidPayoutBatch(incoming(), batchId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(batchId) &&
+        isVerifiedUser() &&
+        isValidPayoutBatch(incoming(), batchId) &&
+        incoming().id == existing().id &&
+        incoming().examinerUid == existing().examinerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        incoming().status == 'disbursed' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(batchId) && isAdmin();
+    }
+
+    // 7. Support Tickets routed to thebiome0510@gmail.com
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isVerifiedUser() && (resource.data.userUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userUid == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(ticketId) &&
+        isVerifiedUser() &&
+        isValidSupportTicket(incoming(), ticketId) &&
+        incoming().userUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId) &&
+        isVerifiedUser() &&
+        isValidSupportTicket(incoming(), ticketId) &&
+        incoming().id == existing().id &&
+        incoming().userUid == existing().userUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    // 8. Immutable Server-Verified Payment Receipts (Client writes strictly forbidden)
+    match /paymentReceipts/{reference} {
+      allow get: if isValidId(reference) && isVerifiedUser() && (resource.data.userUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userUid == request.auth.uid || isBootstrapAdmin());
+      allow create: if isValidId(reference) &&
+        isVerifiedUser() &&
+        isAdmin() &&
+        isValidPaymentReceipt(incoming(), reference) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reference) && isAdmin();
+    }
+
+    // 9. Anonymized AI-vs-Examiner Correction Training Logs (Append-only on script approval)
+    match /trainingLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(logId) &&
+        isVerifiedUser() &&
+        isValidTrainingLog(incoming(), logId) &&
+        incoming().examinerUid == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          isAdmin() || (
+            isVerifiedExaminer() &&
+            exists(/databases/$(database)/documents/scripts/$(incoming().scriptId)) &&
+            get(/databases/$(database)/documents/scripts/$(incoming().scriptId)).data.status == 'in_review' &&
+            getAfter(/databases/$(database)/documents/scripts/$(incoming().scriptId)).data.status == 'marked' &&
+            getAfter(/databases/$(database)/documents/scripts/$(incoming().scriptId)).data.assignedExaminerUid == request.auth.uid
+          )
+        );
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 10. Paid-Trigger Refer & Earn Records (1 Free Human Credit awarded ONLY on Core Exam Pack purchase by Admin/server)
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && isVerifiedUser() && (
+        resource.data.referrerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.referrerUid == request.auth.uid || isBootstrapAdmin()
+      );
+      allow create: if isValidId(referralId) &&
+        isVerifiedUser() &&
+        isValidReferral(incoming(), referralId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().referrerUid == request.auth.uid &&
+            incoming().status == 'invited' &&
+            incoming().rewardHumanCredits == 0
+          ) || (
+            'friendUid' in incoming() &&
+            incoming().friendUid == request.auth.uid &&
+            incoming().status == 'signed_up' &&
+            incoming().rewardHumanCredits == 0
+          )
+        );
+      allow update: if isValidId(referralId) &&
+        isVerifiedUser() &&
+        isAdmin() &&
+        isValidReferral(incoming(), referralId) &&
+        incoming().id == existing().id &&
+        incoming().referrerUid == existing().referrerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(referralId) && isAdmin();
+    }
+  }
+}

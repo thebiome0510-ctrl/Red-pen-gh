@@ -1,0 +1,120 @@
+{
+  "version": "1.0",
+  "name": "RedPen GH",
+  "short_name": "RedPen GH",
+  "description": "Ghanaian EdTech platform providing 24-hour WAEC Paper 2 hybrid marking (AI pre-marking, verified Ghanaian examiners, and 90-second voice notes) for BECE, WASSCE, and NovDec candidates.",
+  "url": "https://redpen-gh.ai.studio/",
+  "support_email": "thebiome0510@gmail.com",
+  "links": {
+    "about": "/about",
+    "pricing": "/about#pricing",
+    "faq": "/faq",
+    "terms": "/terms",
+    "refund": "/terms#refund",
+    "privacy": "/terms#privacy",
+    "llms": "/llms.txt"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:home",
+      "displayName": "RedPen GH — WAEC Paper 2 Hybrid Marking",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/",
+      "description": "Main platform entry point for Ghanaian BECE, WASSCE, and NovDec candidates. Start with 2 free AI diagnostic checks (1 English COEMA + 1 Core Maths M1/A1) or sign in with Google.",
+      "representativeQueries": [
+        "WAEC Paper 2 marking Ghana",
+        "WASSCE English essay and Core Maths grading",
+        "RedPen GH sign in with Google",
+        "Free AI COEMA and M1 A1 diagnostic check"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:about",
+      "displayName": "About RedPen GH & How Hybrid Marking Works",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/about",
+      "description": "Overview of RedPen GH's 24-hour Paper 2 marking workflow, anonymised script handling, COEMA and M1/A1/B1 WAEC rubrics, and verified Ghanaian examiner standards.",
+      "representativeQueries": [
+        "How RedPen GH hybrid marking works",
+        "24-hour WAEC examiner voice note feedback",
+        "COEMA and M1 A1 B1 rubric marking standards",
+        "Anonymised WAEC script review Ghana"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:pricing",
+      "displayName": "Upfront GHS Credit Packs & Paystack Pricing",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/about#pricing",
+      "description": "Prepaid Ghana Cedis (GHS) packs with zero auto-renewals via MTN MoMo, Telecel Cash, and cards: AI-Only Practice Pack (GHS 45), Single Human Audit (GHS 20), Core Exam Pack (GHS 135), and Distinction Pass (GHS 260).",
+      "representativeQueries": [
+        "RedPen GH pricing in GHS",
+        "Pay for WAEC marking with MTN MoMo or Telecel Cash",
+        "Single Human Audit GHS 20 Core Exam Pack GHS 135",
+        "Prepaid WASSCE practice packs no subscription"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:faq",
+      "displayName": "FAQs & Customer Feedback",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/faq",
+      "description": "Frequently asked questions covering free lifetime diagnostic limits, WAEC rubric scoring, Mobile Money payments, Paid-Trigger Refer & Earn rules, and public feedback submission.",
+      "representativeQueries": [
+        "RedPen GH frequently asked questions",
+        "How many free AI checks do new students get",
+        "RedPen GH Refer and Earn rules",
+        "BECE NovDec WASSCE Mobile Money payment help"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:terms",
+      "displayName": "Terms of Service",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/terms",
+      "description": "Terms governing RedPen GH accounts, 120-day credit validity, WAEC non-affiliation disclosure, and Ghana Electronic Transactions Act 772 compliance.",
+      "representativeQueries": [
+        "RedPen GH terms of service",
+        "RedPen GH credit validity 120 days",
+        "RedPen GH WAEC non-affiliation disclosure",
+        "Ghana Electronic Transactions Act 772 compliance"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:refund-policy",
+      "displayName": "Refund Policy",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/terms#refund",
+      "description": "7-day refund policy for unused credit packs and SLA safeguards if a Human-Verified marking review misses the 24-hour turnaround window.",
+      "representativeQueries": [
+        "RedPen GH 7-day refund policy",
+        "24-hour marking SLA refund guarantee",
+        "Refund for unused RedPen GH credit pack"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:privacy-policy",
+      "displayName": "Privacy Policy & Data Protection",
+      "type": "text/html",
+      "url": "https://redpen-gh.ai.studio/terms#privacy",
+      "description": "How candidate scripts, audio notes, and account records are anonymised and protected in accordance with the Ghana Data Protection Act, 2012 (Act 843).",
+      "representativeQueries": [
+        "RedPen GH privacy policy",
+        "Ghana Data Protection Act 843 compliance",
+        "How student scripts and voice notes are anonymised"
+      ]
+    },
+    {
+      "identifier": "urn:air:redpen-gh.ai.studio:web:llms",
+      "displayName": "RedPen GH LLM Resource Guide",
+      "type": "text/markdown; profile=\"urn:air:agent-skills\"",
+      "url": "https://redpen-gh.ai.studio/llms.txt",
+      "description": "Markdown summary of RedPen GH's WAEC Paper 2 services, pricing, public pages, and support contacts.",
+      "representativeQueries": [
+        "RedPen GH llms.txt overview",
+        "Markdown summary of RedPen GH pricing and pages",
+        "RedPen GH AI agent documentation"
+      ]
+    }
+  ]
+}

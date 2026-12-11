@@ -1,0 +1,17 @@
+# RedPen GH
+
+> Ghanaian EdTech platform providing 24-hour WAEC Paper 2 hybrid marking (AI pre-marking, verified Ghanaian examiners, and 90-second voice notes) for BECE, WASSCE, and NovDec candidates.
+
+RedPen GH helps students improve their English Language Paper 2 (COEMA rubric) and Core Mathematics Paper 2 (M1/A1/B1 method and accuracy marking) scores before WAEC examinations. New accounts receive a lifetime cap of 2 free AI diagnostic checks (1 English COEMA + 1 Core Maths M1/A1), with optional upfront Ghana Cedis (GHS) packs paid via Paystack (MTN MoMo, Telecel Cash, and cards). Independent educational support service — not affiliated with or endorsed by WAEC.
+
+## Core Pages
+
+- [Home](/): Sign in with Google, review key guarantees, and access RedPen GH.
+- [About & Pricing](/about): Platform overview, 24-hour marking workflow, and upfront GHS packs (AI-Only Practice Pack GHS 45, Single Human Audit GHS 20, Core Exam Pack GHS 135, Distinction Pass GHS 260).
+- [FAQs & Feedback](/faq): Answers on WAEC COEMA & M1/A1 rubrics, free diagnostic limits, Mobile Money payments, and public feedback submission.
+- [Terms, Refund & Privacy Policies](/terms): Terms of service, 7-day refund policy, and data protection standards under Ghana Act 843 and Act 772.
+
+## Support
+
+- Email: thebiome0510@gmail.com
+- Phone (Ghana): 0594128149

@@ -1,0 +1,374 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator record granting platform operations access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "AuthorizedExaminer": {
+      "title": "AuthorizedExaminer",
+      "description": "Admin-managed allowlist of pre-authorized WAEC examiners keyed by normalized email.",
+      "type": "object",
+      "properties": {
+        "emailKey": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "subjectSpecialty": {
+          "type": "string",
+          "enum": ["English Language Paper 2", "Core Maths Paper 2"]
+        },
+        "ntcLicenseNumber": { "type": "string", "maxLength": 40 },
+        "momoNetwork": { "type": "string", "enum": ["MTN MoMo", "Telecel Cash"] },
+        "momoNumber": { "type": "string", "maxLength": 24 },
+        "examinerCode": { "type": "string", "maxLength": 32 },
+        "status": {
+          "type": "string",
+          "enum": ["pending_login", "active", "revoked"]
+        },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "addedByEmail": { "type": "string", "format": "email", "maxLength": 150 },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "emailKey",
+        "email",
+        "fullName",
+        "subjectSpecialty",
+        "examinerCode",
+        "status",
+        "addedByUid",
+        "addedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account containing PII, script credit balance, and role metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["student", "examiner", "admin"] },
+        "examinerStatus": { "type": "string", "enum": ["none", "pending_kyc", "verified", "paused"] },
+        "examinerCode": { "type": "string", "maxLength": 32 },
+        "subjectSpecialty": { "type": "string", "maxLength": 60 },
+        "ntcLicenseNumber": { "type": "string", "maxLength": 40 },
+        "region": { "type": "string", "maxLength": 60 },
+        "momoNetwork": { "type": "string", "enum": ["MTN MoMo", "Telecel Cash"] },
+        "momoNumber": { "type": "string", "maxLength": 24 },
+        "credits": { "type": "integer" },
+        "aiCredits": { "type": "integer" },
+        "humanCredits": { "type": "integer" },
+        "freeEnglishDiagnosticUsed": { "type": "boolean" },
+        "freeMathsDiagnosticUsed": { "type": "boolean" },
+        "hasPurchasedAiPack": { "type": "boolean" },
+        "referralCode": { "type": "string", "maxLength": 40 },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "notifyOnScriptMarked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "examinerStatus", "credits", "createdAt", "updatedAt"]
+    },
+    "VerifiedExaminer": {
+      "title": "VerifiedExaminer",
+      "description": "WAEC examiner roster, verification status, and daily marking metrics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "examinerCode": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 100 },
+        "subjectSpecialty": { "type": "string", "enum": ["English Language Paper 2", "Core Maths Paper 2"] },
+        "ntcLicenseNumber": { "type": "string", "maxLength": 40 },
+        "region": { "type": "string", "maxLength": 60 },
+        "momoNetwork": { "type": "string", "enum": ["MTN MoMo", "Telecel Cash"] },
+        "momoNumber": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending_kyc", "verified", "paused"] },
+        "scriptsMarkedToday": { "type": "integer" },
+        "scriptsMarkedTotal": { "type": "integer" },
+        "avgTurnaroundHours": { "type": "number" },
+        "qaAccuracyPct": { "type": "number" },
+        "pendingPayoutGhs": { "type": "integer" },
+        "lastApprovedScriptId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "examinerCode",
+        "name",
+        "subjectSpecialty",
+        "region",
+        "momoNetwork",
+        "status",
+        "scriptsMarkedToday",
+        "scriptsMarkedTotal",
+        "avgTurnaroundHours",
+        "qaAccuracyPct",
+        "pendingPayoutGhs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaperScript": {
+      "title": "PaperScript",
+      "description": "Anonymized WAEC Paper 2 script submission, AI draft marks, red-pen annotations, and examiner voice feedback.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 24 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "exam": { "type": "string", "enum": ["WASSCE / NovDec", "BECE"] },
+        "subject": { "type": "string", "enum": ["English Language Paper 2", "Core Maths Paper 2"] },
+        "shortSubject": { "type": "string", "enum": ["English Essay", "Core Maths Theory"] },
+        "markingMode": { "type": "string", "enum": ["ai_only", "human_verified"] },
+        "question": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["in_review", "marked"] },
+        "assignedExaminerUid": { "type": "string", "maxLength": 128 },
+        "assignedExaminerCode": { "type": "string", "maxLength": 40 },
+        "uploadedImageUrl": { "type": "string", "maxLength": 600000 },
+        "uploadedImageUrls": { "type": "array", "description": "Ordered list of up to 4 compressed script page image data URLs." },
+        "sheetContent": { "type": "object" },
+        "annotations": { "type": "array" },
+        "coema": { "type": "object" },
+        "mathsSteps": { "type": "array" },
+        "errorNotes": { "type": "array" },
+        "voiceNote": { "type": "object" },
+        "examinerRemarks": { "type": "string", "maxLength": 2000 },
+        "aiDraftGenerated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "markedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "code",
+        "studentUid",
+        "exam",
+        "subject",
+        "shortSubject",
+        "question",
+        "status",
+        "annotations",
+        "errorNotes",
+        "aiDraftGenerated",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PayoutBatch": {
+      "title": "PayoutBatch",
+      "description": "Examiner MoMo settlement batch managed by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "examinerUid": { "type": "string", "maxLength": 128 },
+        "examinerCode": { "type": "string", "maxLength": 32 },
+        "examinerName": { "type": "string", "maxLength": 100 },
+        "scriptsCount": { "type": "integer" },
+        "amountGhs": { "type": "integer" },
+        "network": { "type": "string", "enum": ["MTN MoMo", "Telecel Cash"] },
+        "momoNumber": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending", "disbursed"] },
+        "requestedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "examinerUid",
+        "examinerCode",
+        "examinerName",
+        "scriptsCount",
+        "amountGhs",
+        "network",
+        "momoNumber",
+        "status",
+        "requestedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User support message routed to thebiome0510@gmail.com and surfaced in Admin inbox.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ticketCode": { "type": "string", "maxLength": 24 },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderEmail": { "type": "string", "format": "email", "maxLength": 150 },
+        "topic": {
+          "type": "string",
+          "enum": ["Payment / MoMo", "Script Marking", "Examiner Inquiry", "Technical Issue", "Other"]
+        },
+        "scriptCode": { "type": "string", "maxLength": 32 },
+        "message": { "type": "string", "minLength": 8, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ticketCode",
+        "userUid",
+        "senderName",
+        "senderEmail",
+        "topic",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentReceipt": {
+      "title": "PaymentReceipt",
+      "description": "Immutable server-verified Mobile Money receipt record. Client writes are forbidden.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 128 },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "packId": { "type": "string", "enum": ["ai_practice", "single", "exam_pack", "distinction_pass"] },
+        "scriptsCount": { "type": "integer" },
+        "aiCredits": { "type": "integer" },
+        "humanCredits": { "type": "integer" },
+        "amountGhs": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["GHS"] },
+        "status": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reference",
+        "userUid",
+        "packId",
+        "scriptsCount",
+        "amountGhs",
+        "currency",
+        "status",
+        "createdAt"
+      ]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Paid-trigger referral tracker awarding 1 free Human-Verified script only when a referred friend purchases the Core Exam Pack (GHS 135).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referrerCode": { "type": "string", "maxLength": 40 },
+        "friendLabel": { "type": "string", "maxLength": 80 },
+        "friendUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["invited", "signed_up", "pack_bought"] },
+        "packId": { "type": "string", "enum": ["exam_pack"] },
+        "rewardHumanCredits": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "referrerUid",
+        "referrerCode",
+        "friendLabel",
+        "status",
+        "rewardHumanCredits",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TrainingLog": {
+      "title": "TrainingLog",
+      "description": "Strictly anonymized AI-vs-Examiner correction diff pair logged when a verified examiner approves a script.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "scriptId": { "type": "string", "maxLength": 128 },
+        "scriptCode": { "type": "string", "maxLength": 24 },
+        "examinerUid": { "type": "string", "maxLength": 128 },
+        "examinerCode": { "type": "string", "maxLength": 32 },
+        "exam": { "type": "string", "enum": ["WASSCE / NovDec", "BECE"] },
+        "subject": { "type": "string", "enum": ["English Language Paper 2", "Core Maths Paper 2"] },
+        "question_text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "script_image_ref": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ai_draft": { "type": "object" },
+        "human_final": { "type": "object" },
+        "score_delta": { "type": "integer" },
+        "was_edited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "timestamp",
+        "scriptId",
+        "scriptCode",
+        "examinerUid",
+        "examinerCode",
+        "exam",
+        "subject",
+        "question_text",
+        "script_image_ref",
+        "ai_draft",
+        "human_final",
+        "score_delta",
+        "was_edited",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin UID allowlist records."
+    },
+    "/authorizedExaminers/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedExaminer" },
+      "description": "Admin-managed examiner email allowlist driving automatic role assignment and instant revocation."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles, credits, and role metadata."
+    },
+    "/verifiedExaminers/{examinerUid}": {
+      "schema": { "$ref": "#/entities/VerifiedExaminer" },
+      "description": "WAEC examiner roster and marking statistics."
+    },
+    "/scripts/{scriptId}": {
+      "schema": { "$ref": "#/entities/PaperScript" },
+      "description": "Anonymized WAEC Paper 2 student scripts, annotations, marks, and voice notes."
+    },
+    "/payoutBatches/{batchId}": {
+      "schema": { "$ref": "#/entities/PayoutBatch" },
+      "description": "Examiner MoMo payout settlement batches."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "In-app support messages routed to thebiome0510@gmail.com."
+    },
+    "/paymentReceipts/{reference}": {
+      "schema": { "$ref": "#/entities/PaymentReceipt" },
+      "description": "Immutable server-verified payment receipts (admin/server writes only)."
+    },
+    "/trainingLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TrainingLog" },
+      "description": "Strictly anonymised AI-vs-Examiner diff logs for few-shot prompting and Vertex AI fine-tuning export."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Paid-trigger Refer & Earn records tracking Invited -> Signed Up -> Pack Bought (+1 Human Credit)."
+    }
+  }
+}

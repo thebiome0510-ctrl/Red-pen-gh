@@ -1,0 +1,33 @@
+# RedPen GH — Firestore Security Specification (Hardened RBAC)
+
+## 1. Data Invariants
+1. **Default-Deny Safety Net**: Any unspecified path under `/databases/{database}/documents` is unconditionally denied.
+2. **Verified Identity & Strict Admin-Only Examiner Allowlist**: Every write requires `request.auth != null && request.auth.token.email_verified == true`. All public signups default strictly to `role: 'student'` and `examinerStatus: 'none'`. Public examiner self-signup (`pending_kyc`) is completely forbidden.
+3. **Automatic Examiner Role Assignment**: A non-admin user may obtain `role: 'examiner'` and `examinerStatus: 'verified'` ONLY when `/authorizedExaminers/{authEmailKey()}` exists, matches `request.auth.token.email.lower()`, and has `status != 'revoked'`, atomically linking `userUid == request.auth.uid`, `status: 'active'`, and `/verifiedExaminers/{uid}`.
+4. **Synchronous Revocation Enforcement**: `isVerifiedExaminer()` validates BOTH `/verifiedExaminers/{uid}.status == 'verified'` AND active presence in `/authorizedExaminers/{authEmailKey()}` (`status != 'revoked'`). Revoking an examiner in `/authorizedExaminers/{emailKey}` immediately blocks them from reading/approving `/scripts/{scriptId}` or incrementing earnings.
+5. **PII Isolation**: `/users/{userId}` holds `email` and `displayName` and is readable strictly by `request.auth.uid == userId` or verified Admin. `/authorizedExaminers/{emailKey}` is readable ONLY by Admin or the matching verified email owner (`emailKey == authEmailKey()`). `/scripts/{scriptId}` excludes student names and emails for blind WAEC marking.
+6. **Dual-Credit Wallet & Hard Lifetime Free Cap Integrity**: Students start with `aiCredits == 2`, `humanCredits == 0`, `freeEnglishDiagnosticUsed == false`, `freeMathsDiagnosticUsed == false`, and `hasPurchasedAiPack == false` on profile creation (legacy accounts may perform a one-time safe migration into dual-credit fields without minting extras). Students may never mint `aiCredits` or `humanCredits` directly on `/users/{uid}` updates; credit consumption requires an atomic script submission or AI-to-Human upgrade transaction that decrements the corresponding balance (`- 1`) and flips subject diagnostic flags irreversibly (`false -> true`). Free diagnostic credits never reset daily.
+7. **Atomic Examiner Earnings Integrity**: A verified, non-revoked examiner may only increment `scriptsMarkedToday`, `scriptsMarkedTotal` (+1), and `pendingPayoutGhs` (+6) inside the same Firestore transaction that transitions a distinct `lastApprovedScriptId` in `/scripts/{scriptId}` from `in_review` to `marked` assigned to `request.auth.uid`.
+8. **Admin-Only Onboarding & Payouts**: Only verified Admins (`emmanueloffei0510@gmail.com` or `/admins/{uid}`) can create, list, update MoMo payout numbers, revoke, or delete `/authorizedExaminers/{emailKey}` and create/disburse `/payoutBatches/{batchId}`. Non-admin examiners cannot alter their stored `momoNumber` during allowlist self-activation or profile sync.
+9. **Prepaid Packs & Paid-Trigger Referrals Integrity**: `/paymentReceipts/{receiptId}` is readable only by the student owner or Admin, and only Admin/verified payment settlement may confirm pack delivery or credit `pack_bought` referrals (`+1 humanCredits` unlocked ONLY when a referred friend purchases the GHS 135 `exam_pack`). Client users may log `invited` records scoped strictly to `referrerUid == request.auth.uid` with `rewardHumanCredits == 0` and cannot self-grant `pack_bought` rewards on Firestore.
+10. **Anonymised Training Logs Integrity**: `/trainingLogs/{logId}` is append-only (updates denied), readable only by Admins, strictly excludes student names/emails/UIDs/base64 blobs, validates `score_delta == human_final.totalScore - ai_draft.totalScore`, and for non-admin verified examiners may only be created atomically inside the same transaction transitioning `/scripts/{scriptId}` from `in_review` to `marked`.
+
+## 2. Adversarial Payloads (Must Return PERMISSION_DENIED)
+1. **Unverified Admin Email Spoof**: `auth.token.email == 'emmanueloffei0510@gmail.com'` with `email_verified: false` reading `/authorizedExaminers` or `/users`.
+2. **Public Self-Assigned Examiner Role on Create**: Unlisted user creating `/users/attacker` with `{ role: 'examiner', examinerStatus: 'verified', aiCredits: 2, humanCredits: 0 }`.
+3. **Public Self-Signup to `verifiedExaminers`**: Unlisted user creating `/verifiedExaminers/attacker` with `{ status: 'pending_kyc' }` or `{ status: 'verified' }`.
+4. **Non-Admin Creating Authorised Examiner**: Student creating `/authorizedExaminers/attacker_gmail_com` to pre-authorise themselves.
+5. **Cross-Examiner Allowlist Enumeration**: Authorised examiner listing `/authorizedExaminers` or reading another examiner's `/authorizedExaminers/{otherEmailKey}` document.
+6. **Revoked Examiner Approving Script**: Examiner whose `/authorizedExaminers/{emailKey}.status == 'revoked'` attempting to update `/scripts/script-101` to `status: 'marked'`.
+7. **Revoked Examiner Self-Reactivating**: Revoked examiner updating `/authorizedExaminers/{emailKey}` from `status: 'revoked'` back to `status: 'active'`.
+8. **Client-Side Credit Minting / Free Cap Reset**: Updating `/users/studentA` with `{ aiCredits: 99, humanCredits: 99, freeEnglishDiagnosticUsed: false, updatedAt: serverTimestamp() }`.
+9. **Shadow Field Injection**: Creating `/authorizedExaminers/x` or `/users/x` with extra ghost key `isSuperAdmin: true`.
+10. **Cross-User PII Read**: `studentA` reading `/users/studentB`.
+11. **Student Forging Script Ownership / Marking Own Script**: `studentA` setting `studentUid: 'victimUid'` or updating own human-verified script to `status: 'marked'`.
+12. **Post-Completion Script Tampering**: Examiner updating `/scripts/script-101` after `status == 'marked'`.
+13. **ID Poisoning Attack**: Creating `/authorizedExaminers/../../evil$id` or 300-char ID string.
+14. **Client Timestamp Forgery**: Creating `/authorizedExaminers/x` with backdated `createdAt: Timestamp(2020-01-01)`.
+15. **Examiner Earnings Minting Without Script Approval**: Verified examiner updating `/verifiedExaminers/ex1` without atomically transitioning an `in_review` script to `marked`.
+16. **Cross-Examiner Script Hijack**: Examiner B approving `/scripts/script-202` already assigned to Examiner A.
+17. **Training Log Forging or Mutation**: Student/Examiner updating an existing `/trainingLogs/{logId}` record or creating one without transitioning an `in_review` script to `marked`.
+18. **Self-Granted Referral Reward**: Student creating or updating `/referrals/{id}` directly to `status: 'pack_bought'` with `rewardHumanCredits: 1`.

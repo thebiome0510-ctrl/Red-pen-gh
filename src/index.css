@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-hand: "Kalam", cursive;
+
+  --color-navy-950: #091326;
+  --color-navy-900: #0F1D3A;
+  --color-navy-800: #162B54;
+  --color-navy-700: #1E3A6E;
+  --color-redpen-600: #DC2626;
+  --color-redpen-700: #B91C1C;
+  --color-redpen-50: #FEF2F2;
+  --color-redpen-100: #FEE2E2;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #F8FAFC;
+    color: #0F172A;
+    margin: 0;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #DC2626;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.foolscap-paper {
+  background-color: #FFFEFA;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    rgba(147, 197, 253, 0.45) 31px,
+    rgba(147, 197, 253, 0.45) 32px
+  );
+  background-position: 0 28px;
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-bar {
+  animation: voiceWave 0.75s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-voice-bar {
+    animation: none;
+  }
+}
+
+/* Progressive-enhancement fallbacks for older browsers (no visual change on modern browsers) */
+@layer base {
+  .min-h-dvh {
+    min-height: 100vh;
+  }
+
+  .text-balance {
+    white-space: normal;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .backdrop-blur-md.bg-white\/95 {
+    background-color: #ffffff;
+  }
+
+  .backdrop-blur-xs {
+    background-color: rgba(15, 23, 42, 0.76);
+  }
+}
+

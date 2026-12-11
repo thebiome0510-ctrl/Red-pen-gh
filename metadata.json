@@ -1,0 +1,8 @@
+{
+  "name": "RedPen GH",
+  "description": "WAEC Paper 2 hybrid marking platform for Ghanaian BECE, WASSCE, and NovDec students with COEMA and M1/A1 examiner feedback.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
