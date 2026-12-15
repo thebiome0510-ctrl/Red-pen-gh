@@ -1,4 +1,7 @@
+import type { UserProfile } from '../types/redpen';
+
 export const AUTH_SESSION_FLAG_KEY = 'redpen_has_auth_session';
+export const PROFILE_CACHE_PREFIX = 'redpen_profile_cache_';
 
 function hasAuthKeyInStorage(storage: Storage | undefined): boolean {
   if (!storage) return false;
@@ -31,6 +34,59 @@ export function markAuthSessionFlag(active: boolean): void {
     }
   } catch {
     // Ignore storage access restrictions
+  }
+}
+
+export function saveCachedUserProfile(profile: UserProfile): void {
+  if (typeof window === 'undefined' || !profile.uid) return;
+  try {
+    window.localStorage.setItem(
+      `${PROFILE_CACHE_PREFIX}${profile.uid}`,
+      JSON.stringify(profile)
+    );
+  } catch {
+    // Ignore storage quota / privacy mode restrictions
+  }
+}
+
+export function loadCachedUserProfile(uid: string): UserProfile | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${PROFILE_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    if (
+      !parsed ||
+      parsed.uid !== uid ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.displayName !== 'string' ||
+      (parsed.role !== 'student' && parsed.role !== 'examiner' && parsed.role !== 'admin')
+    ) {
+      return null;
+    }
+    return parsed as UserProfile;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCachedUserProfile(uid?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (uid) {
+      window.localStorage.removeItem(`${PROFILE_CACHE_PREFIX}${uid}`);
+      return;
+    }
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(PROFILE_CACHE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // Ignore storage restrictions
   }
 }
 

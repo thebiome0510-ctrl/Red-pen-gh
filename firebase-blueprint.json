@@ -77,6 +77,11 @@
         "referralCode": { "type": "string", "maxLength": 40 },
         "referredByCode": { "type": "string", "maxLength": 40 },
         "notifyOnScriptMarked": { "type": "boolean" },
+        "educationLevel": {
+          "type": "string",
+          "enum": ["JHS (BECE)", "SHS (WASSCE)", "Remedial / NovDec (WASSCE Private)"]
+        },
+        "selectedSubject": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

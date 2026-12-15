@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { UserProfile } from '../types/redpen';
 import {
   AUTH_SESSION_FLAG_KEY,
+  clearCachedUserProfile,
   hasPersistedFirebaseAuthSession,
   hasPersistedStorageAuthSession,
+  loadCachedUserProfile,
   markAuthSessionFlag,
+  saveCachedUserProfile,
 } from './authPersistence';
 
 function createMemoryStorage(): Storage {
@@ -60,6 +64,25 @@ test('markAuthSessionFlag toggles persisted storage detection cleanly', async ()
 
     sessionStorage.setItem('firebase:authUser:demo-api-key:[DEFAULT]', '{"uid":"u1"}');
     assert.equal(hasPersistedStorageAuthSession(), true);
+
+    const profile: UserProfile = {
+      uid: 'u-ex-1',
+      email: 'examiner@example.com',
+      displayName: 'Kwame Mensah',
+      role: 'examiner',
+      examinerStatus: 'verified',
+      credits: 2,
+      aiCredits: 2,
+      humanCredits: 0,
+    };
+    saveCachedUserProfile(profile);
+    const loaded = loadCachedUserProfile('u-ex-1');
+    assert.ok(loaded);
+    assert.equal(loaded.role, 'examiner');
+    assert.equal(loaded.examinerStatus, 'verified');
+
+    clearCachedUserProfile();
+    assert.equal(loadCachedUserProfile('u-ex-1'), null);
   } finally {
     if (prevWindow === undefined) {
       delete (globalThis as { window?: unknown }).window;

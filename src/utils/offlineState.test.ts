@@ -4,12 +4,19 @@ import { getOfflineBannerCopy, isFirestoreOfflineError } from './offlineState';
 
 test('isFirestoreOfflineError distinguishes offline errors from permission denials', () => {
   assert.equal(isFirestoreOfflineError({ code: 'unavailable', message: 'Backend unreachable' }), true);
+  assert.equal(isFirestoreOfflineError({ code: 'deadline-exceeded', message: 'Request timed out' }), true);
+  assert.equal(isFirestoreOfflineError({ code: 'aborted', message: 'Transaction aborted' }), true);
+  assert.equal(isFirestoreOfflineError(new Error('Failed to fetch')), true);
   assert.equal(
     isFirestoreOfflineError(new Error('Failed to get document because the client is offline.')),
     true
   );
   assert.equal(
     isFirestoreOfflineError({ code: 'permission-denied', message: 'Missing or insufficient permissions.' }),
+    false
+  );
+  assert.equal(
+    isFirestoreOfflineError({ code: 'unauthenticated', message: 'User not authenticated' }),
     false
   );
   assert.equal(

@@ -9,6 +9,7 @@ interface PublicHeaderProps {
 }
 
 const PUBLIC_NAV_LINKS: Array<{ route: Exclude<PublicRoute, null>; href: string; label: string }> = [
+  { route: 'quick-quiz', href: '/quick-quiz', label: 'Quick Quiz' },
   { route: 'about', href: '/about', label: 'About' },
   { route: 'faq', href: '/faq', label: 'FAQs' },
   { route: 'terms', href: '/terms', label: 'Terms & Policies' },

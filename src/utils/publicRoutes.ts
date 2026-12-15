@@ -1,4 +1,4 @@
-export type PublicRoute = 'about' | 'faq' | 'terms' | null;
+export type PublicRoute = 'about' | 'faq' | 'terms' | 'quick-quiz' | null;
 export type TermsSectionId = 'terms' | 'refund' | 'privacy';
 
 export function normalizePathname(pathname: string): string {
@@ -11,6 +11,7 @@ export function normalizePathname(pathname: string): string {
 
 export function parsePublicRoute(pathname: string): PublicRoute {
   const normalized = normalizePathname(pathname);
+  if (normalized === '/quick-quiz' || normalized === '/quiz') return 'quick-quiz';
   if (normalized === '/about') return 'about';
   if (normalized === '/faq' || normalized === '/faqs') return 'faq';
   if (

@@ -126,6 +126,12 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidEducationLevel(val) {
+      return val == 'JHS (BECE)' ||
+        val == 'SHS (WASSCE)' ||
+        val == 'Remedial / NovDec (WASSCE Private)';
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'examinerStatus', 'credits', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
@@ -133,7 +139,8 @@ service cloud.firestore {
           'examinerCode', 'subjectSpecialty', 'ntcLicenseNumber', 'region', 'momoNetwork', 'momoNumber',
           'credits', 'aiCredits', 'humanCredits',
           'freeEnglishDiagnosticUsed', 'freeMathsDiagnosticUsed', 'hasPurchasedAiPack',
-          'referralCode', 'referredByCode', 'notifyOnScriptMarked', 'createdAt', 'updatedAt'
+          'referralCode', 'referredByCode', 'notifyOnScriptMarked',
+          'educationLevel', 'selectedSubject', 'createdAt', 'updatedAt'
         ]) &&
         data.uid == userId &&
         isValidId(data.uid) &&
@@ -158,6 +165,8 @@ service cloud.firestore {
         isOptionalString(data, 'referralCode', 40) &&
         isOptionalString(data, 'referredByCode', 40) &&
         (!('notifyOnScriptMarked' in data) || data.notifyOnScriptMarked is bool) &&
+        (!('educationLevel' in data) || isValidEducationLevel(data.educationLevel)) &&
+        isOptionalString(data, 'selectedSubject', 40) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -602,6 +611,14 @@ service cloud.firestore {
               // Action: Toggle push notifications for marked scripts
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['notifyOnScriptMarked', 'updatedAt'])
+              ) ||
+              // Action: Update Quick Quiz study level and subject preferences
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['educationLevel', 'selectedSubject', 'updatedAt']) &&
+                'educationLevel' in incoming() &&
+                isValidEducationLevel(incoming().educationLevel) &&
+                'selectedSubject' in incoming() &&
+                isNonEmptyString(incoming().selectedSubject, 40)
               ) ||
               // Action: Pre-authorized examiner claims 'examiner' role on login (atomically with verifiedExaminers)
               (

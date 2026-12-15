@@ -72,57 +72,84 @@ import type {
   AppPushNotificationPayload,
   BrowserNotificationPermission,
 } from '../../utils/notifications';
+import { TopHeader } from '../../components/ui/TopHeader';
+import { BottomNav } from '../../components/ui/BottomNav';
+import { ToastBanner } from '../../components/ui/ToastBanner';
+import { ErrorBoundary } from '../../components/ui/ErrorBoundary';
+import { retryDynamicImport } from '../../utils/retryImport';
 import { getOfflineBannerCopy, isBrowserOnline } from '../../utils/offlineState';
 import { buildReferralLink, generateReferralCode } from '../../utils/referrals';
 
-const TopHeader = lazy(() =>
-  import('../../components/ui/TopHeader').then((m) => ({ default: m.TopHeader }))
-);
-const BottomNav = lazy(() =>
-  import('../../components/ui/BottomNav').then((m) => ({ default: m.BottomNav }))
-);
 const StudentHomeView = lazy(() =>
-  import('../student/StudentHomeView').then((m) => ({ default: m.StudentHomeView }))
+  retryDynamicImport(() => import('../student/StudentHomeView')).then((m) => ({
+    default: m.StudentHomeView,
+  }))
 );
 const SubmitScriptView = lazy(() =>
-  import('../student/SubmitScriptView').then((m) => ({ default: m.SubmitScriptView }))
+  retryDynamicImport(() => import('../student/SubmitScriptView')).then((m) => ({
+    default: m.SubmitScriptView,
+  }))
 );
 const MyScriptsView = lazy(() =>
-  import('../student/MyScriptsView').then((m) => ({ default: m.MyScriptsView }))
+  retryDynamicImport(() => import('../student/MyScriptsView')).then((m) => ({
+    default: m.MyScriptsView,
+  }))
 );
 const FeedbackDetailView = lazy(() =>
-  import('../student/FeedbackDetailView').then((m) => ({ default: m.FeedbackDetailView }))
+  retryDynamicImport(() => import('../student/FeedbackDetailView')).then((m) => ({
+    default: m.FeedbackDetailView,
+  }))
 );
 const ExaminerQueueView = lazy(() =>
-  import('../examiner/ExaminerQueueView').then((m) => ({ default: m.ExaminerQueueView }))
+  retryDynamicImport(() => import('../examiner/ExaminerQueueView')).then((m) => ({
+    default: m.ExaminerQueueView,
+  }))
 );
 const ExaminerReviewView = lazy(() =>
-  import('../examiner/ExaminerReviewView').then((m) => ({ default: m.ExaminerReviewView }))
+  retryDynamicImport(() => import('../examiner/ExaminerReviewView')).then((m) => ({
+    default: m.ExaminerReviewView,
+  }))
 );
 const ExaminerEarningsView = lazy(() =>
-  import('../examiner/ExaminerEarningsView').then((m) => ({ default: m.ExaminerEarningsView }))
+  retryDynamicImport(() => import('../examiner/ExaminerEarningsView')).then((m) => ({
+    default: m.ExaminerEarningsView,
+  }))
 );
 const ExaminerProfileView = lazy(() =>
-  import('../examiner/ExaminerProfileView').then((m) => ({ default: m.ExaminerProfileView }))
+  retryDynamicImport(() => import('../examiner/ExaminerProfileView')).then((m) => ({
+    default: m.ExaminerProfileView,
+  }))
 );
 const AdminDashboardView = lazy(() =>
-  import('../admin/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+  retryDynamicImport(() => import('../admin/AdminDashboardView')).then((m) => ({
+    default: m.AdminDashboardView,
+  }))
 );
 const SupportModal = lazy(() =>
-  import('../../components/ui/SupportModal').then((m) => ({ default: m.SupportModal }))
+  retryDynamicImport(() => import('../../components/ui/SupportModal')).then((m) => ({
+    default: m.SupportModal,
+  }))
 );
 const PackCheckoutModal = lazy(() =>
-  import('../student/PackCheckoutModal').then((m) => ({ default: m.PackCheckoutModal }))
+  retryDynamicImport(() => import('../student/PackCheckoutModal')).then((m) => ({
+    default: m.PackCheckoutModal,
+  }))
 );
 const ReferAndEarnModal = lazy(() =>
-  import('../student/ReferAndEarnModal').then((m) => ({ default: m.ReferAndEarnModal }))
+  retryDynamicImport(() => import('../student/ReferAndEarnModal')).then((m) => ({
+    default: m.ReferAndEarnModal,
+  }))
 );
 const StudentSettingsModal = lazy(() =>
-  import('../student/StudentSettingsModal').then((m) => ({ default: m.StudentSettingsModal }))
+  retryDynamicImport(() => import('../student/StudentSettingsModal')).then((m) => ({
+    default: m.StudentSettingsModal,
+  }))
 );
-const ToastBanner = lazy(() =>
-  import('../../components/ui/ToastBanner').then((m) => ({ default: m.ToastBanner }))
-);
+
+const loadRedpenService = () =>
+  retryDynamicImport(() => import('../../services/redpenService'));
+const loadPaystackService = () =>
+  retryDynamicImport(() => import('../../services/paystackService'));
 
 interface ToastState {
   message: string;
@@ -395,7 +422,8 @@ export function AuthenticatedShell({
   useEffect(() => {
     let cancelled = false;
 
-    void import('../../services/paystackService').then(async (paystackMod) => {
+    void loadPaystackService()
+      .then(async (paystackMod) => {
       try {
         const wallet = await paystackMod.fetchPaystackWallet(firebaseUser);
         if (!cancelled) {
@@ -441,6 +469,8 @@ export function AuthenticatedShell({
           );
         }
       }
+    }).catch(() => {
+      // Wallet refresh will retry on next action if network dropped transiently
     });
 
     return () => {
@@ -481,8 +511,9 @@ export function AuthenticatedShell({
     prevReferralStatusesRef.current = null;
     prevAuthStatusRef.current = undefined;
 
-    void import('../../services/redpenService').then((serviceMod) => {
-      if (cancelled) return;
+    void loadRedpenService()
+      .then((serviceMod) => {
+        if (cancelled) return;
 
       if (!isAdmin && firebaseUser.email) {
         unsubs.push(
@@ -776,9 +807,23 @@ export function AuthenticatedShell({
   });
   const pendingPayoutCount = adminPayouts.filter((p) => p.status === 'pending').length;
 
+  const hasManuallySwitchedRoleRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!hasManuallySwitchedRoleRef.current && role !== initialRole) {
+      if (
+        (initialRole === 'admin' && isAdmin) ||
+        (initialRole === 'examiner' && isVerifiedExaminer)
+      ) {
+        setRole(initialRole);
+      }
+    }
+  }, [initialRole, isAdmin, isVerifiedExaminer, role]);
+
   const handleRoleChange = (nextRole: AppRole) => {
     if (nextRole === 'admin' && !isAdmin) return;
     if (nextRole === 'examiner' && !isVerifiedExaminer) return;
+    hasManuallySwitchedRoleRef.current = true;
     setRole(nextRole);
     setSelectedStudentScriptId(null);
     setSelectedExaminerItemId(null);
@@ -799,7 +844,7 @@ export function AuthenticatedShell({
   };
 
   const handleRecordInvite = async (friendLabel: string) => {
-    const serviceMod = await import('../../services/redpenService');
+    const serviceMod = await loadRedpenService();
     const created = await serviceMod.createInvitedReferralInFirestore({
       referrerUid: firebaseUser.uid,
       referrerCode: referralCode,
@@ -821,7 +866,7 @@ export function AuthenticatedShell({
     paymentMethod: PaymentMethod;
     act772Consent: boolean;
   }): Promise<{ access_code: string; reference: string }> => {
-    const paystackMod = await import('../../services/paystackService');
+    const paystackMod = await loadPaystackService();
     const init = await paystackMod.initializePaystackCheckout(firebaseUser, {
       packId: payload.pack.id,
       paymentMethod: payload.paymentMethod,
@@ -835,7 +880,7 @@ export function AuthenticatedShell({
 
   const handleVerifyPaystackPayment = async (reference: string): Promise<void> => {
     suppressCreditAlertUntilRef.current = Date.now() + 8000;
-    const paystackMod = await import('../../services/paystackService');
+    const paystackMod = await loadPaystackService();
     const verified = await paystackMod.verifyPaystackPayment(firebaseUser, reference);
     setPaidWallet(verified.wallet);
     notifyAppEvent({
@@ -861,8 +906,8 @@ export function AuthenticatedShell({
     onStageChange?: (stage: 'ai_draft' | 'saving') => void;
   }): Promise<string> => {
     const [{ nextScriptCode }, serviceMod] = await Promise.all([
-      import('../../utils/markingLogic'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/markingLogic')),
+      loadRedpenService(),
     ]);
 
     const allCodes = [
@@ -904,7 +949,7 @@ export function AuthenticatedShell({
     let paystackMod: typeof import('../../services/paystackService') | null = null;
 
     if (usePaidServerCredit) {
-      paystackMod = await import('../../services/paystackService');
+      paystackMod = await loadPaystackService();
       const updatedWallet = await paystackMod.consumePaidWalletCredit(firebaseUser, {
         creditType: payload.markingMode,
         consumeKey,
@@ -975,7 +1020,7 @@ export function AuthenticatedShell({
 
       try {
         if (usePaidServerCredit) {
-          paystackMod = await import('../../services/paystackService');
+          paystackMod = await loadPaystackService();
           const updatedWallet = await paystackMod.consumePaidWalletCredit(firebaseUser, {
             creditType: 'human_verified',
             consumeKey,
@@ -983,7 +1028,7 @@ export function AuthenticatedShell({
           setPaidWallet(updatedWallet);
         }
 
-        const serviceMod = await import('../../services/redpenService');
+        const serviceMod = await loadRedpenService();
         try {
           await serviceMod.upgradeAiScriptToHumanTransaction({
             studentUid: firebaseUser.uid,
@@ -1031,8 +1076,8 @@ export function AuthenticatedShell({
     item: ExaminerQueueItem
   ): Promise<AiDraftMarksResponse> => {
     const [{ normalizeScriptImageUrls }, serviceMod] = await Promise.all([
-      import('../../utils/compressionBudget'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/compressionBudget')),
+      loadRedpenService(),
     ]);
 
     const imageUrls = normalizeScriptImageUrls(item.uploadedImageUrls, item.uploadedImageUrl);
@@ -1083,8 +1128,8 @@ export function AuthenticatedShell({
     };
   }) => {
     const [{ buildTrainingLogRecord }, serviceMod] = await Promise.all([
-      import('../../utils/trainingLogs'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/trainingLogs')),
+      loadRedpenService(),
     ]);
 
     const examinerCode =
@@ -1150,8 +1195,8 @@ export function AuthenticatedShell({
     }
 
     const [{ formatGhanaPhone }, serviceMod] = await Promise.all([
-      import('../../utils/examinerOnboarding'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/examinerOnboarding')),
+      loadRedpenService(),
     ]);
 
     const created = await serviceMod.adminAddAuthorizedExaminer(firebaseUser, payload);
@@ -1178,8 +1223,8 @@ export function AuthenticatedShell({
     }
 
     const [{ formatGhanaPhone }, serviceMod] = await Promise.all([
-      import('../../utils/examinerOnboarding'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/examinerOnboarding')),
+      loadRedpenService(),
     ]);
 
     const updated = await serviceMod.adminUpdateExaminerMomo(firebaseUser, payload);
@@ -1202,7 +1247,7 @@ export function AuthenticatedShell({
       throw new Error('Forbidden: Only the Admin account can revoke examiner access.');
     }
 
-    const serviceMod = await import('../../services/redpenService');
+    const serviceMod = await loadRedpenService();
     const target = authorizedExaminers.find((entry) => entry.emailKey === emailKey);
     await serviceMod.adminRevokeAuthorizedExaminer(firebaseUser, emailKey);
     notifyAppEvent({
@@ -1221,7 +1266,7 @@ export function AuthenticatedShell({
     const target = adminExaminers.find((e) => e.id === examinerId);
     if (!target) return;
     const nextStatus = target.status === 'verified' ? 'paused' : 'verified';
-    const serviceMod = await import('../../services/redpenService');
+    const serviceMod = await loadRedpenService();
     await serviceMod.adminUpdateExaminerStatus(examinerId, nextStatus);
     const toastMessage =
       nextStatus === 'paused'
@@ -1239,8 +1284,8 @@ export function AuthenticatedShell({
 
   const handleCreatePayoutBatchForExaminer = async (examiner: AdminExaminerRecord) => {
     const [{ formatGhanaPhone }, serviceMod] = await Promise.all([
-      import('../../utils/examinerOnboarding'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/examinerOnboarding')),
+      loadRedpenService(),
     ]);
 
     const scriptsCount = Math.max(1, Math.floor(examiner.pendingPayoutGhs / 6));
@@ -1278,8 +1323,8 @@ export function AuthenticatedShell({
 
   const handleDisbursePayout = async (payoutId: string) => {
     const [{ formatGhanaPhone }, serviceMod] = await Promise.all([
-      import('../../utils/examinerOnboarding'),
-      import('../../services/redpenService'),
+      retryDynamicImport(() => import('../../utils/examinerOnboarding')),
+      loadRedpenService(),
     ]);
 
     const batch = adminPayouts.find((p) => p.id === payoutId);
@@ -1301,7 +1346,7 @@ export function AuthenticatedShell({
     const pending = adminPayouts.filter((p) => p.status === 'pending');
     const pendingTotal = pending.reduce((sum, p) => sum + p.amountGhs, 0);
     pending.forEach((p) => markRecentEventKey(`redpen-payout-sent-${p.id}`));
-    const serviceMod = await import('../../services/redpenService');
+    const serviceMod = await loadRedpenService();
     await serviceMod.adminDisbursePayouts(pending.map((p) => p.id));
     notifyAppEvent({
       toastMessage: `Approved all pending examiner payouts (GHS ${pendingTotal}).`,
@@ -1320,7 +1365,7 @@ export function AuthenticatedShell({
       showToast('No verified examiners available to assign yet.');
       return;
     }
-    const serviceMod = await import('../../services/redpenService');
+    const serviceMod = await loadRedpenService();
     await serviceMod.adminReassignScript(scriptId, chosen.id, chosen.examinerCode);
     notifyAppEvent({
       toastMessage: `${scriptCode} assigned to ${chosen.name} (${chosen.examinerCode}).`,
@@ -1345,7 +1390,7 @@ export function AuthenticatedShell({
     scriptCode?: string;
     message: string;
   }): Promise<SupportMessage> => {
-    const serviceMod = await import('../../services/redpenService');
+    const serviceMod = await loadRedpenService();
     const created = await serviceMod.createSupportTicketInFirestore({
       userUid: firebaseUser.uid,
       ...payload,
@@ -1366,7 +1411,7 @@ export function AuthenticatedShell({
     setNotificationFeedback(null);
     setIsSavingNotificationPref(true);
     try {
-      const serviceMod = await import('../../services/redpenService');
+      const serviceMod = await loadRedpenService();
       if (nextEnabled) {
         const permission = await requestBrowserNotificationPermission();
         setNotificationPermission(permission);
@@ -1435,25 +1480,23 @@ export function AuthenticatedShell({
 
   return (
     <div className="min-h-dvh w-full bg-slate-50 text-[#0F172A] overflow-x-hidden flex flex-col">
-      <Suspense fallback={null}>
-        <TopHeader
-          userProfile={userProfile}
-          role={role}
-          studentTab={studentTab}
-          examinerTab={examinerTab}
-          adminTab={adminTab}
-          inReviewCount={inReviewCount}
-          pendingCount={examinerQueue.length}
-          pendingPayoutCount={pendingPayoutCount}
-          onRoleChange={handleRoleChange}
-          onStudentTabChange={handleStudentTabChange}
-          onExaminerTabChange={handleExaminerTabChange}
-          onAdminTabChange={setAdminTab}
-          onOpenSupport={() => setIsSupportModalOpen(true)}
-          onOpenSettings={openSettingsModal}
-          onSignOut={() => void onSignOut()}
-        />
-      </Suspense>
+      <TopHeader
+        userProfile={userProfile}
+        role={role}
+        studentTab={studentTab}
+        examinerTab={examinerTab}
+        adminTab={adminTab}
+        inReviewCount={inReviewCount}
+        pendingCount={examinerQueue.length}
+        pendingPayoutCount={pendingPayoutCount}
+        onRoleChange={handleRoleChange}
+        onStudentTabChange={handleStudentTabChange}
+        onExaminerTabChange={handleExaminerTabChange}
+        onAdminTabChange={setAdminTab}
+        onOpenSupport={() => setIsSupportModalOpen(true)}
+        onOpenSettings={openSettingsModal}
+        onSignOut={() => void onSignOut()}
+      />
 
       <div ref={mainScrollRef} className="flex-1 w-full flex flex-col">
         <main className="flex-1 w-full max-w-md md:max-w-3xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 md:px-6 lg:px-8 pt-4 md:pt-6 lg:pt-8 pb-8 md:pb-12">
@@ -1472,7 +1515,11 @@ export function AuthenticatedShell({
             </div>
           )}
 
-          <Suspense fallback={VIEW_FALLBACK}>
+          <ErrorBoundary
+            inline
+            resetKey={`${role}:${studentTab}:${examinerTab}:${adminTab}:${selectedStudentScriptId ?? ''}:${selectedExaminerItemId ?? ''}`}
+          >
+            <Suspense fallback={VIEW_FALLBACK}>
             {role === 'admin' && isAdmin ? (
               <AdminDashboardView
                 activeTab={adminTab}
@@ -1554,6 +1601,7 @@ export function AuthenticatedShell({
                 onOpenSettings={openSettingsModal}
                 onGoToSubmit={() => handleStudentTabChange('submit')}
                 onGoToScripts={() => handleStudentTabChange('scripts')}
+                onOpenQuickQuiz={() => onNavigatePublic('/quick-quiz')}
                 onOpenScript={(script) => {
                   setStudentTab('scripts');
                   setSelectedStudentScriptId(script.id);
@@ -1580,6 +1628,7 @@ export function AuthenticatedShell({
               />
             )}
           </Suspense>
+          </ErrorBoundary>
         </main>
         <SiteFooter
           onNavigate={onNavigatePublic}
@@ -1587,83 +1636,91 @@ export function AuthenticatedShell({
         />
       </div>
 
-      <Suspense fallback={null}>
-        <BottomNav
-          role={role}
-          studentTab={studentTab}
-          onStudentTabChange={handleStudentTabChange}
-          examinerTab={examinerTab}
-          onExaminerTabChange={handleExaminerTabChange}
-          adminTab={adminTab}
-          onAdminTabChange={setAdminTab}
-          pendingPayoutCount={pendingPayoutCount}
-          inReviewCount={inReviewCount}
-          pendingCount={examinerQueue.length}
-        />
-      </Suspense>
+      <BottomNav
+        role={role}
+        studentTab={studentTab}
+        onStudentTabChange={handleStudentTabChange}
+        examinerTab={examinerTab}
+        onExaminerTabChange={handleExaminerTabChange}
+        adminTab={adminTab}
+        onAdminTabChange={setAdminTab}
+        pendingPayoutCount={pendingPayoutCount}
+        inReviewCount={inReviewCount}
+        pendingCount={examinerQueue.length}
+      />
 
       {isSupportModalOpen && (
-        <Suspense fallback={null}>
-          <SupportModal
-            isOpen={isSupportModalOpen}
-            defaultName={userProfile.displayName}
-            defaultEmail={userProfile.email}
-            onClose={() => setIsSupportModalOpen(false)}
-            onSendMessage={handleSendSupportMessage}
-          />
-        </Suspense>
+        <ErrorBoundary inline resetKey="support-modal" onDismiss={() => setIsSupportModalOpen(false)}>
+          <Suspense fallback={null}>
+            <SupportModal
+              isOpen={isSupportModalOpen}
+              defaultName={userProfile.displayName}
+              defaultEmail={userProfile.email}
+              onClose={() => setIsSupportModalOpen(false)}
+              onSendMessage={handleSendSupportMessage}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {packCheckoutModal.isOpen && (
-        <Suspense fallback={null}>
-          <PackCheckoutModal
-            isOpen={packCheckoutModal.isOpen}
-            initialPackId={packCheckoutModal.initialPackId}
-            paystackConfigured={paidWallet.configured}
-            onClose={() => setPackCheckoutModal({ isOpen: false })}
-            onInitializeCheckout={handleInitializePaystackCheckout}
-            onVerifyPayment={handleVerifyPaystackPayment}
-          />
-        </Suspense>
+        <ErrorBoundary
+          inline
+          resetKey="checkout-modal"
+          onDismiss={() => setPackCheckoutModal({ isOpen: false })}
+        >
+          <Suspense fallback={null}>
+            <PackCheckoutModal
+              isOpen={packCheckoutModal.isOpen}
+              initialPackId={packCheckoutModal.initialPackId}
+              paystackConfigured={paidWallet.configured}
+              onClose={() => setPackCheckoutModal({ isOpen: false })}
+              onInitializeCheckout={handleInitializePaystackCheckout}
+              onVerifyPayment={handleVerifyPaystackPayment}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {isReferModalOpen && (
-        <Suspense fallback={null}>
-          <ReferAndEarnModal
-            isOpen={isReferModalOpen}
-            referralCode={referralCode}
-            referrals={referrals}
-            onRecordInvite={handleRecordInvite}
-            onClose={() => setIsReferModalOpen(false)}
-          />
-        </Suspense>
+        <ErrorBoundary inline resetKey="refer-modal" onDismiss={() => setIsReferModalOpen(false)}>
+          <Suspense fallback={null}>
+            <ReferAndEarnModal
+              isOpen={isReferModalOpen}
+              referralCode={referralCode}
+              referrals={referrals}
+              onRecordInvite={handleRecordInvite}
+              onClose={() => setIsReferModalOpen(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {isSettingsModalOpen && (
-        <Suspense fallback={null}>
-          <StudentSettingsModal
-            isOpen={isSettingsModalOpen}
-            userProfile={userProfile}
-            permissionState={notificationPermission}
-            offlinePersistenceEnabled={firestorePersistenceMode === 'indexeddb'}
-            isSavingNotificationPref={isSavingNotificationPref}
-            notificationFeedback={notificationFeedback}
-            onToggleMarkedNotifications={handleToggleMarkedNotifications}
-            onSendTestNotification={handleSendTestNotification}
-            onClose={() => setIsSettingsModalOpen(false)}
-          />
-        </Suspense>
+        <ErrorBoundary inline resetKey="settings-modal" onDismiss={() => setIsSettingsModalOpen(false)}>
+          <Suspense fallback={null}>
+            <StudentSettingsModal
+              isOpen={isSettingsModalOpen}
+              userProfile={userProfile}
+              permissionState={notificationPermission}
+              offlinePersistenceEnabled={firestorePersistenceMode === 'indexeddb'}
+              isSavingNotificationPref={isSavingNotificationPref}
+              notificationFeedback={notificationFeedback}
+              onToggleMarkedNotifications={handleToggleMarkedNotifications}
+              onSendTestNotification={handleSendTestNotification}
+              onClose={() => setIsSettingsModalOpen(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {toast && (
-        <Suspense fallback={null}>
-          <ToastBanner
-            message={toast.message}
-            actionLabel={toast.actionLabel}
-            onAction={toast.onAction}
-            onDismiss={() => setToast(null)}
-          />
-        </Suspense>
+        <ToastBanner
+          message={toast.message}
+          actionLabel={toast.actionLabel}
+          onAction={toast.onAction}
+          onDismiss={() => setToast(null)}
+        />
       )}
     </div>
   );

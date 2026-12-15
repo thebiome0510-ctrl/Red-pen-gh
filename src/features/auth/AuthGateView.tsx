@@ -44,16 +44,24 @@ function CheckCircleIcon({ className }: { className?: string }) {
 
 interface AuthGateViewProps {
   onSignIn: () => Promise<void>;
+  onSignInWithRedirect?: () => Promise<void>;
+  onResetSignIn?: () => void;
   onNavigate?: (path: string) => void;
   isSigningIn: boolean;
   authError: string | null;
+  authStatusHint?: string | null;
+  canOfferRedirect?: boolean;
 }
 
 export function AuthGateView({
   onSignIn,
+  onSignInWithRedirect,
+  onResetSignIn,
   onNavigate,
   isSigningIn,
   authError,
+  authStatusHint,
+  canOfferRedirect,
 }: AuthGateViewProps) {
   return (
     <div className="min-h-dvh w-full bg-slate-50 text-[#0F172A] overflow-x-hidden flex flex-col">
@@ -112,12 +120,55 @@ export function AuthGateView({
               <span>{isSigningIn ? 'Signing in...' : 'Continue with Google'}</span>
             </button>
 
+            <a
+              href="/quick-quiz"
+              onClick={(e) => {
+                if (!onNavigate || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                  return;
+                }
+                e.preventDefault();
+                onNavigate('/quick-quiz');
+              }}
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#D32F2F] hover:bg-[#B71C1C] text-white text-sm sm:text-base font-bold shadow-xs active:scale-[0.98] transition-transform duration-100 flex items-center justify-center gap-2"
+            >
+              <span>Try 5-Min Quick Quiz (Free)</span>
+            </a>
+
+            {isSigningIn && authStatusHint && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#78350F] space-y-1.5"
+              >
+                <p>{authStatusHint}</p>
+                {onResetSignIn && (
+                  <button
+                    type="button"
+                    onClick={onResetSignIn}
+                    className="font-semibold text-[#B91C1C] hover:underline min-h-[36px] inline-flex items-center"
+                  >
+                    Popup didn&apos;t open? Reset and try again
+                  </button>
+                )}
+              </div>
+            )}
+
             {authError && (
               <div
                 role="alert"
-                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm font-medium text-[#B91C1C]"
+                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm font-medium text-[#B91C1C] space-y-2.5"
               >
-                {authError}
+                <p>{authError}</p>
+                {canOfferRedirect && onSignInWithRedirect && (
+                  <button
+                    type="button"
+                    onClick={onSignInWithRedirect}
+                    disabled={isSigningIn}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-sm font-semibold active:scale-[0.97] transition-transform duration-100"
+                  >
+                    Sign in with Redirect instead
+                  </button>
+                )}
               </div>
             )}
           </section>

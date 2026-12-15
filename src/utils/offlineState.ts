@@ -17,7 +17,16 @@ export function isFirestoreOfflineError(error: unknown): boolean {
   if (!error || typeof error !== 'object') {
     if (typeof error === 'string') {
       const lower = error.toLowerCase();
-      return lower.includes('client is offline') || lower.includes('unavailable');
+      if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+        return false;
+      }
+      return (
+        lower.includes('client is offline') ||
+        lower.includes('unavailable') ||
+        lower.includes('deadline-exceeded') ||
+        lower.includes('failed to fetch') ||
+        lower.includes('timed out')
+      );
     }
     return false;
   }
@@ -26,16 +35,31 @@ export function isFirestoreOfflineError(error: unknown): boolean {
   const message =
     'message' in error ? String((error as { message?: unknown }).message ?? '').toLowerCase() : '';
 
-  if (code === 'permission-denied' || message.includes('missing or insufficient permissions')) {
+  if (
+    code === 'permission-denied' ||
+    code === 'unauthenticated' ||
+    message.includes('missing or insufficient permissions')
+  ) {
     return false;
   }
 
   return (
     code === 'unavailable' ||
     code === 'failed-precondition' ||
+    code === 'deadline-exceeded' ||
+    code === 'aborted' ||
+    code === 'cancelled' ||
     message.includes('client is offline') ||
     message.includes('could not reach cloud firestore backend') ||
+    message.includes("backend didn't respond") ||
     message.includes('network error') ||
+    message.includes('network request failed') ||
+    message.includes('failed to fetch') ||
+    message.includes('load failed') ||
+    message.includes('networkerror') ||
+    message.includes('timed out') ||
+    message.includes('timeout') ||
+    message.includes('transport errored') ||
     message.includes('failed to get document because the client is offline')
   );
 }

@@ -5,6 +5,7 @@ import type {
   PaystackReceipt,
   PaystackWalletState,
 } from '../types/redpen';
+import { retryDynamicImport } from '../utils/retryImport';
 
 async function getAuthHeaders(user: User): Promise<Record<string, string>> {
   const idToken = await user.getIdToken();
@@ -160,7 +161,9 @@ export async function openPaystackPopup(
   accessCode: string,
   fallbackReference: string
 ): Promise<PaystackPopupOutcome> {
-  const { default: PaystackPop } = await import('@paystack/inline-js');
+  const { default: PaystackPop } = await retryDynamicImport(
+    () => import('@paystack/inline-js')
+  );
 
   return new Promise<PaystackPopupOutcome>((resolve, reject) => {
     let settled = false;

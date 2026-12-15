@@ -118,6 +118,8 @@ export interface UserProfile {
   referralCode?: string;
   referredByCode?: string;
   notifyOnScriptMarked?: boolean;
+  educationLevel?: 'JHS (BECE)' | 'SHS (WASSCE)' | 'Remedial / NovDec (WASSCE Private)';
+  selectedSubject?: string;
 }
 
 export type AuthorizedExaminerStatus = 'pending_login' | 'active' | 'revoked';

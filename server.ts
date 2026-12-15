@@ -15,6 +15,13 @@ import {
   validateExaminerMomoInput,
 } from './src/utils/examinerOnboarding.ts';
 import { validatePublicFeedbackInput } from './src/utils/feedbackValidation.ts';
+import {
+  getExamTierForLevel,
+  isValidEducationLevel,
+  isValidSubjectForLevel,
+  QUICK_QUIZ_EVENT_NAMES,
+  validateGhanaLeadPhone,
+} from './src/utils/quickQuizConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1463,6 +1470,499 @@ Apply the official WAEC M1 / A1 / B1 marking scheme strictly:
     }
   });
 
+  // Quick Quiz Lead Magnet: Live AI WAEC/NaCCA Paper 2 Question Generation
+  app.post('/api/quick-quiz/generate', async (req: Request, res: Response) => {
+    const token = getBearerToken(req);
+    const verifiedCaller = token ? await verifyFirebaseIdToken(token) : null;
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    const rateBucketKey = verifiedCaller ? `qq-gen-uid:${verifiedCaller.uid}` : `qq-gen-ip:${clientIp}`;
+
+    if (!checkRateLimit(rateBucketKey, 30)) {
+      res.status(429).json({
+        error: 'Too many Quick Quiz questions generated in a short time. Please wait a minute and try again.',
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'AI question generator is not configured on this server yet.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      educationLevel?: unknown;
+      selectedSubject?: unknown;
+      avoidTopics?: unknown;
+    };
+
+    if (!isValidEducationLevel(body.educationLevel)) {
+      res.status(400).json({ error: 'Select a valid education level (JHS, SHS, or NovDec).' });
+      return;
+    }
+
+    if (!isValidSubjectForLevel(body.educationLevel, body.selectedSubject)) {
+      res.status(400).json({
+        error: `Selected subject is not valid for ${body.educationLevel}.`,
+      });
+      return;
+    }
+
+    const educationLevel = body.educationLevel;
+    const selectedSubject = body.selectedSubject;
+    const examTier = getExamTierForLevel(educationLevel);
+    const avoidTopics = Array.isArray(body.avoidTopics)
+      ? body.avoidTopics
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .slice(-6)
+          .map((item) => item.trim().slice(0, 80))
+      : [];
+
+    const syllabusStandard =
+      educationLevel === 'JHS (BECE)'
+        ? 'Ghanaian NaCCA Common Core Programme & WAEC BECE Paper 2 theory standard for JHS 1-3 candidates'
+        : educationLevel === 'Remedial / NovDec (WASSCE Private)'
+          ? 'WAEC WASSCE Private (NovDec) Ghana Paper 2 theory standard for private/remedial candidates'
+          : 'Ghanaian NaCCA SHS & WAEC WASSCE (May/June) Paper 2 theory standard for SHS candidates';
+
+    const systemInstruction = [
+      'You are a Chief WAEC / NaCCA Paper 2 Examiner in Ghana creating one authentic, high-impact 5-minute sprint theory question.',
+      `Strictly align the question to: ${syllabusStandard}.`,
+      `Education Level: ${educationLevel}. Subject: ${selectedSubject}. Exam Tier: ${examTier}.`,
+      'Rules:',
+      '1. Generate ONE realistic Paper 2 theory question that a student can solve on paper in 5 minutes (typically 5 to 12 marks; e.g., 6, 8, or 10 marks).',
+      '2. Do NOT generate multiple-choice (A/B/C/D) questions. It MUST require written workings, structured explanation, diagram/formula steps, or a short focused English Paper 2 paragraph/summary/comprehension task.',
+      '3. Format math/science formulas using clean Unicode characters (x², x³, √, ÷, ×, ≤, ≥, °, π, H₂O, CO₂) — NEVER use raw LaTeX backslashes or dollar signs ($...$).',
+      '4. Use clear line breaks between sub-parts like (a) and (b) so it reads cleanly on a small Android phone screen.',
+      '5. Provide a concise, practical WAEC examiner hint that guides the student on the right method or marking point WITHOUT revealing the final answer.',
+      '6. Return strictly valid JSON matching the requested schema.',
+    ].join('\n');
+
+    const userPrompt = [
+      `Create a fresh ${examTier} Paper 2 sprint question for ${educationLevel} — ${selectedSubject}.`,
+      avoidTopics.length > 0
+        ? `Pick a DIFFERENT syllabus topic than these recent topics: ${avoidTopics.join(', ')}.`
+        : 'Pick a high-frequency WAEC examination topic that students commonly lose marks on.',
+      `Random seed for variety: ${crypto.randomBytes(4).toString('hex')}.`,
+    ].join('\n');
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const aiResponse = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              topic: { type: Type.STRING },
+              question: { type: Type.STRING },
+              marks: { type: Type.INTEGER },
+              hint: { type: Type.STRING },
+            },
+            required: ['topic', 'question', 'marks', 'hint'],
+          },
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+
+      const rawText = aiResponse.text?.trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'AI returned an empty question. Please tap Try Another Topic.' });
+        return;
+      }
+
+      const cleanedJson = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      const parsed = JSON.parse(cleanedJson) as {
+        topic?: unknown;
+        question?: unknown;
+        marks?: unknown;
+        hint?: unknown;
+      };
+
+      const topic = cleanStr(parsed.topic, 100);
+      const question = cleanStr(parsed.question, 1400);
+      const hint = cleanStr(parsed.hint, 450);
+      const marks = clampInt(parsed.marks, 4, 20, 8);
+
+      if (!topic || question.length < 15 || !hint) {
+        res.status(502).json({
+          error: 'Generated question was incomplete. Tap Try Another Topic to generate another.',
+        });
+        return;
+      }
+
+      res.json({
+        topic,
+        question,
+        marks,
+        hint,
+      });
+    } catch (err) {
+      console.error('Quick Quiz generate error:', err instanceof Error ? err.message : err);
+      res.status(502).json({
+        error: 'Could not reach the AI question generator right now. Check your connection and retry.',
+      });
+    }
+  });
+
+  // Quick Quiz Lead Magnet: Instant AI Paper 2 Marking + Examiner Voice Note Script
+  app.post('/api/quick-quiz/mark', async (req: Request, res: Response) => {
+    const token = getBearerToken(req);
+    const verifiedCaller = token ? await verifyFirebaseIdToken(token) : null;
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      educationLevel?: unknown;
+      selectedSubject?: unknown;
+      topic?: unknown;
+      question?: unknown;
+      marks?: unknown;
+      imageDataUrl?: unknown;
+      leadPhone?: unknown;
+      elapsedSeconds?: unknown;
+    };
+
+    // Anonymous visitors must provide a valid Ghana mobile/WhatsApp number to unlock free marking
+    let normalizedLeadPhone: string | null = null;
+    if (!verifiedCaller) {
+      const phoneCheck = validateGhanaLeadPhone(typeof body.leadPhone === 'string' ? body.leadPhone : '');
+      if (!phoneCheck.valid) {
+        res.status(400).json({ error: phoneCheck.error });
+        return;
+      }
+      normalizedLeadPhone = phoneCheck.normalized;
+    } else if (typeof body.leadPhone === 'string' && body.leadPhone.trim().length > 0) {
+      const phoneCheck = validateGhanaLeadPhone(body.leadPhone);
+      if (phoneCheck.valid) {
+        normalizedLeadPhone = phoneCheck.normalized;
+      }
+    }
+
+    const rateBucketKey = verifiedCaller
+      ? `qq-mark-uid:${verifiedCaller.uid}`
+      : `qq-mark-ip:${clientIp}`;
+    if (!checkRateLimit(rateBucketKey, 12)) {
+      res.status(429).json({
+        error: 'Too many Quick Quiz marking attempts right now. Sign in or wait a few minutes to continue.',
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'AI marking service is not configured on this server yet.',
+      });
+      return;
+    }
+
+    if (!isValidEducationLevel(body.educationLevel)) {
+      res.status(400).json({ error: 'Invalid education level.' });
+      return;
+    }
+    if (!isValidSubjectForLevel(body.educationLevel, body.selectedSubject)) {
+      res.status(400).json({ error: 'Invalid subject for the selected education level.' });
+      return;
+    }
+
+    const educationLevel = body.educationLevel;
+    const selectedSubject = body.selectedSubject;
+    const examTier = getExamTierForLevel(educationLevel);
+    const topic = cleanStr(body.topic, 120, selectedSubject);
+    const question = cleanStr(body.question, 1500);
+    const maxMarks = clampInt(body.marks, 4, 20, 8);
+    const elapsedSeconds = clampInt(body.elapsedSeconds, 0, 3600, 0);
+
+    if (question.length < 10) {
+      res.status(400).json({ error: 'Question context is missing.' });
+      return;
+    }
+
+    if (typeof body.imageDataUrl !== 'string' || body.imageDataUrl.length === 0) {
+      res.status(400).json({ error: 'Snap or upload a clear photo of your handwritten work first.' });
+      return;
+    }
+    if (body.imageDataUrl.length > 5_000_000) {
+      res.status(400).json({ error: 'Photo is too large. Please retake with standard resolution.' });
+      return;
+    }
+
+    const imgMatch = IMAGE_DATA_URL_REGEX.exec(body.imageDataUrl);
+    if (!imgMatch) {
+      res.status(400).json({ error: 'Uploaded work must be a valid JPEG, PNG, or WebP photo.' });
+      return;
+    }
+
+    const mimeType = imgMatch[1] === 'jpg' ? 'image/jpeg' : `image/${imgMatch[1]}`;
+    const base64Data = imgMatch[2];
+
+    const systemInstruction = [
+      'You are an experienced Ghanaian WAEC / NaCCA Paper 2 Examiner grading a student\'s handwritten 5-minute sprint photo.',
+      `Exam Tier: ${examTier} (${educationLevel}). Subject: ${selectedSubject}. Topic: ${topic}. Maximum Marks: ${maxMarks}.`,
+      'Grading Discipline:',
+      '1. Inspect the actual handwritten photo honestly and carefully. If the handwriting is blank, unreadable, or completely unrelated to the question, award 0 and clearly explain why in the summary and voiceFeedbackScript.',
+      '2. Award marks strictly out of the question maximum using authentic WAEC rubric codes:',
+      '   - Maths/Physics/Chemistry calculations: M1 (Method), A1 (Accuracy), B1 (Independent mark).',
+      '   - English Language: C (Content), O (Organisation), E (Expression), MA (Mechanical Accuracy).',
+      '   - Science/Social Studies/RME/ICT/Economics/Government/Biology theory: K (Knowledge/Definition), A (Application/Explanation), E (Example/Diagram).',
+      '3. Ensure the sum of rubricBreakdown awarded values equals scoreAwarded, and sum of rubricBreakdown maxMarks equals maxMarks.',
+      `4. projectedGrade: ${examTier === 'BECE' ? 'BECE grade 1 to 9 (e.g., "Grade 1 (Highest)" through "Grade 9")' : 'WASSCE grade A1, B2, B3, C4, C5, C6, D7, E8, or F9'}.`,
+      '5. annotations: Provide 2 to 5 red/green margin annotations positioned at realistic imageX (12-88) and imageY (12-88) percentages on the uploaded photo.',
+      '6. voiceFeedbackScript: Write a warm, encouraging 55-90 word spoken examiner voice note in clear Ghanaian English addressing the student directly ("Well done for attempting...", praising one specific strength, correcting the exact mistake, and telling them how to score full marks on WAEC day).',
+      '7. Return strictly valid JSON matching the schema.',
+    ].join('\n');
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const aiResponse = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Question (${maxMarks} Marks):\n${question}\n\nPlease mark the student's handwritten attempt in the attached photo.`,
+              },
+              {
+                inlineData: {
+                  mimeType,
+                  data: base64Data,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              scoreAwarded: { type: Type.INTEGER },
+              projectedGrade: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              rubricBreakdown: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    code: { type: Type.STRING },
+                    criterion: { type: Type.STRING },
+                    awarded: { type: Type.INTEGER },
+                    maxMarks: { type: Type.INTEGER },
+                    note: { type: Type.STRING },
+                  },
+                  required: ['code', 'criterion', 'awarded', 'maxMarks', 'note'],
+                },
+              },
+              annotations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    marginTag: { type: Type.STRING },
+                    type: { type: Type.STRING, enum: ['correct', 'error', 'warning'] },
+                    comment: { type: Type.STRING },
+                    imageX: { type: Type.INTEGER },
+                    imageY: { type: Type.INTEGER },
+                  },
+                  required: ['marginTag', 'type', 'comment', 'imageX', 'imageY'],
+                },
+              },
+              errorNotes: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              voiceFeedbackScript: { type: Type.STRING },
+            },
+            required: [
+              'scoreAwarded',
+              'projectedGrade',
+              'summary',
+              'rubricBreakdown',
+              'annotations',
+              'errorNotes',
+              'voiceFeedbackScript',
+            ],
+          },
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+
+      const rawText = aiResponse.text?.trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'AI marking returned an empty response. Please retry.' });
+        return;
+      }
+
+      const cleanedJson = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      const parsed = JSON.parse(cleanedJson) as {
+        scoreAwarded?: unknown;
+        projectedGrade?: unknown;
+        summary?: unknown;
+        rubricBreakdown?: Array<Record<string, unknown>>;
+        annotations?: Array<Record<string, unknown>>;
+        errorNotes?: unknown[];
+        voiceFeedbackScript?: unknown;
+      };
+
+      const rubricBreakdown = (Array.isArray(parsed.rubricBreakdown) ? parsed.rubricBreakdown : [])
+        .slice(0, 8)
+        .map((item, idx) => {
+          const itemMax = clampInt(item.maxMarks, 1, maxMarks, 2);
+          return {
+            code: cleanStr(item.code, 12, `P${idx + 1}`),
+            criterion: cleanStr(item.criterion, 100, `Marking Point ${idx + 1}`),
+            awarded: clampInt(item.awarded, 0, itemMax, 0),
+            maxMarks: itemMax,
+            note: cleanStr(item.note, 240, 'Checked against WAEC Paper 2 rubric.'),
+          };
+        });
+
+      const scoreAwarded = clampInt(parsed.scoreAwarded, 0, maxMarks, 0);
+      const annotations = (Array.isArray(parsed.annotations) ? parsed.annotations : [])
+        .slice(0, 6)
+        .map((ann, idx) => ({
+          id: `qq-ann-${Date.now()}-${idx}`,
+          marginTag: cleanStr(ann.marginTag, 18, ann.type === 'correct' ? '✓ M1' : '✗ Check'),
+          type:
+            ann.type === 'correct' || ann.type === 'warning' || ann.type === 'error'
+              ? ann.type
+              : ('error' as const),
+          comment: cleanStr(ann.comment, 260, 'Review this step carefully.'),
+          imageX: clampInt(ann.imageX, 12, 88, 22 + ((idx * 17) % 58)),
+          imageY: clampInt(ann.imageY, 12, 88, 18 + ((idx * 19) % 62)),
+        }));
+
+      const errorNotes = (Array.isArray(parsed.errorNotes) ? parsed.errorNotes : [])
+        .filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+        .slice(0, 5)
+        .map((n) => n.trim().slice(0, 260));
+
+      const summary = cleanStr(
+        parsed.summary,
+        500,
+        'Your handwritten response has been reviewed against WAEC Paper 2 standards.'
+      );
+      const voiceFeedbackScript = cleanStr(
+        parsed.voiceFeedbackScript,
+        900,
+        `Well done for attempting this ${selectedSubject} question. You scored ${scoreAwarded} out of ${maxMarks}. Review each red-pen note on your paper to lock in full WAEC method marks.`
+      );
+      const projectedGrade = cleanStr(
+        parsed.projectedGrade,
+        24,
+        examTier === 'BECE' ? 'Grade 3' : 'B3'
+      );
+
+      const maskedPhone = normalizedLeadPhone
+        ? `${normalizedLeadPhone.slice(0, 3)}***${normalizedLeadPhone.slice(-4)}`
+        : null;
+      console.info(
+        '[RedPen GH Quick Quiz Marked]',
+        JSON.stringify({
+          educationLevel,
+          selectedSubject,
+          topic,
+          scoreAwarded,
+          maxMarks,
+          elapsedSeconds,
+          authenticated: Boolean(verifiedCaller),
+          leadPhoneMasked: maskedPhone,
+        })
+      );
+
+      res.json({
+        scoreAwarded,
+        maxMarks,
+        projectedGrade,
+        summary,
+        rubricBreakdown,
+        annotations,
+        errorNotes,
+        voiceFeedbackScript,
+      });
+    } catch (err) {
+      console.error('Quick Quiz mark error:', err instanceof Error ? err.message : err);
+      res.status(502).json({
+        error: 'Unable to mark your work right now. Please check your connection and try again.',
+      });
+    }
+  });
+
+  // Quick Quiz Funnel Analytics Endpoint
+  app.post('/api/quick-quiz/events', (req: Request, res: Response) => {
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    if (!checkRateLimit(`qq-evt-ip:${clientIp}`, 120)) {
+      res.status(429).json({ ok: false });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+      string,
+      unknown
+    >;
+    const eventName = typeof body.eventName === 'string' ? body.eventName : '';
+    if (!(QUICK_QUIZ_EVENT_NAMES as readonly string[]).includes(eventName)) {
+      res.status(400).json({ error: 'Unknown Quick Quiz event name.' });
+      return;
+    }
+
+    console.info(
+      '[RedPen GH Quick Quiz Event]',
+      JSON.stringify({
+        eventName,
+        educationLevel: cleanStr(body.education_level, 40) || undefined,
+        selectedSubject: cleanStr(body.selected_subject, 40) || undefined,
+        previousSubject: cleanStr(body.previous_subject, 40) || undefined,
+        topic: cleanStr(body.topic, 100) || undefined,
+        marks: typeof body.marks === 'number' ? clampInt(body.marks, 0, 100, 0) : undefined,
+        isAuthenticated: typeof body.is_authenticated === 'boolean' ? body.is_authenticated : undefined,
+        elapsedSeconds:
+          typeof body.elapsed_seconds === 'number'
+            ? clampInt(body.elapsed_seconds, 0, 3600, 0)
+            : undefined,
+        hasLeadPhone: typeof body.has_lead_phone === 'boolean' ? body.has_lead_phone : undefined,
+        at: new Date().toISOString(),
+      })
+    );
+
+    res.status(202).json({ ok: true });
+  });
+
   // Live Paystack Ghana Wallet Balance
   app.get('/api/paystack/wallet', async (req: Request, res: Response) => {
     const authResult = await requireVerifiedUser(req, res);
@@ -1918,7 +2418,19 @@ Apply the official WAEC M1 / A1 / B1 marking scheme strictly:
         fallthrough: true,
       })
     );
-    app.use(express.static(distPath, { dotfiles: 'allow' }));
+    app.use(
+      express.static(distPath, {
+        dotfiles: 'allow',
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.use('/.well-known', (_req: Request, res: Response) => {
       res.status(404).json({ error: 'Well-known resource not found.' });
     });
@@ -1929,6 +2441,9 @@ Apply the official WAEC M1 / A1 / B1 marking scheme strictly:
       res.status(404).type('text/plain').send('Not found.');
     });
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

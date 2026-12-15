@@ -14,7 +14,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { ADMIN_EMAIL, db } from '../firebase';
+import { ADMIN_EMAIL, auth, db } from '../firebase';
 import {
   FREE_AI_DIAGNOSTIC_CREDITS,
   isAdminEmail,
@@ -60,6 +60,11 @@ import {
 } from '../utils/examinerOnboarding';
 import { isBrowserOnline, isFirestoreOfflineError } from '../utils/offlineState';
 import { generateReferralCode, normalizeReferralCodeInput } from '../utils/referrals';
+import {
+  isValidEducationLevel,
+  isValidSubjectForLevel,
+} from '../utils/quickQuizConfig';
+import type { EducationLevel } from '../utils/quickQuizConfig';
 import { deriveWeakAreasFromScripts } from '../utils/markingLogic';
 export { deriveWeakAreasFromScripts };
 
@@ -146,6 +151,14 @@ function mapUserProfileFromData(
         ? data.referredByCode.trim()
         : undefined,
     notifyOnScriptMarked: Boolean(data?.notifyOnScriptMarked),
+    educationLevel: isValidEducationLevel(data?.educationLevel)
+      ? data.educationLevel
+      : undefined,
+    selectedSubject:
+      isValidEducationLevel(data?.educationLevel) &&
+      isValidSubjectForLevel(data.educationLevel, data?.selectedSubject)
+        ? data.selectedSubject
+        : undefined,
   };
 }
 
@@ -199,10 +212,15 @@ export function buildFallbackUserProfile(
   };
 }
 
-export async function ensureUserProfile(
+export interface EnsureUserProfileResult {
+  profile: UserProfile;
+  synced: boolean;
+}
+
+export async function ensureUserProfileWithStatus(
   user: User,
   pendingReferredByCode?: string | null
-): Promise<UserProfile> {
+): Promise<EnsureUserProfileResult> {
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const adminAccount = isAdminEmail(user.email);
@@ -219,9 +237,21 @@ export async function ensureUserProfile(
   const emailKey = !adminAccount && emailLower ? emailToAuthExaminerId(emailLower) : '';
 
   try {
+    const authRef = emailKey ? doc(db, 'authorizedExaminers', emailKey) : null;
     const [snap, preloadedAuthSnap] = await Promise.all([
       getDoc(userRef),
-      emailKey ? getDoc(doc(db, 'authorizedExaminers', emailKey)) : Promise.resolve(null),
+      authRef
+        ? getDoc(authRef).catch(async (authErr) => {
+            if (isFirestoreOfflineError(authErr) || !isBrowserOnline()) {
+              try {
+                return await getDocFromCache(authRef);
+              } catch {
+                return null;
+              }
+            }
+            return null;
+          })
+        : Promise.resolve(null),
     ]);
 
     // One-time migration for legacy profiles missing Dual-Credit fields
@@ -300,22 +330,25 @@ export async function ensureUserProfile(
       }
 
       const data = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
-      return mapUserProfileFromData(
-        user.uid,
-        emailLower,
-        defaultDisplayName,
-        data,
-        'admin',
-        'verified',
-        {
-          examinerCode:
-            typeof data?.examinerCode === 'string' ? data.examinerCode : 'EX-GH-001',
-          subjectSpecialty:
-            (data?.subjectSpecialty as SubjectType) ?? 'English Language Paper 2',
-          region: typeof data?.region === 'string' ? data.region : 'Greater Accra',
-          momoNetwork: (data?.momoNetwork as 'MTN MoMo' | 'Telecel Cash') ?? 'MTN MoMo',
-        }
-      );
+      return {
+        profile: mapUserProfileFromData(
+          user.uid,
+          emailLower,
+          defaultDisplayName,
+          data,
+          'admin',
+          'verified',
+          {
+            examinerCode:
+              typeof data?.examinerCode === 'string' ? data.examinerCode : 'EX-GH-001',
+            subjectSpecialty:
+              (data?.subjectSpecialty as SubjectType) ?? 'English Language Paper 2',
+            region: typeof data?.region === 'string' ? data.region : 'Greater Accra',
+            momoNetwork: (data?.momoNetwork as 'MTN MoMo' | 'Telecel Cash') ?? 'MTN MoMo',
+          }
+        ),
+        synced: true,
+      };
     }
 
     // 2. Non-admin: check Admin-managed /authorizedExaminers/{emailKey} allowlist (already fetched in parallel)
@@ -470,22 +503,25 @@ export async function ensureUserProfile(
         await batch.commit();
       }
 
-      return mapUserProfileFromData(
-        user.uid,
-        emailLower,
-        authFullName,
-        existingData,
-        'examiner',
-        'verified',
-        {
-          examinerCode: authCode,
-          subjectSpecialty: authSubject,
-          ntcLicenseNumber: authLicense,
-          region: typeof existingData?.region === 'string' ? existingData.region : 'Greater Accra',
-          momoNetwork: authMomoNetwork,
-          momoNumber: authMomoNumber,
-        }
-      );
+      return {
+        profile: mapUserProfileFromData(
+          user.uid,
+          emailLower,
+          authFullName,
+          existingData,
+          'examiner',
+          'verified',
+          {
+            examinerCode: authCode,
+            subjectSpecialty: authSubject,
+            ntcLicenseNumber: authLicense,
+            region: typeof existingData?.region === 'string' ? existingData.region : 'Greater Accra',
+            momoNetwork: authMomoNetwork,
+            momoNumber: authMomoNumber,
+          }
+        ),
+        synced: true,
+      };
     }
 
     // 3B. Public signup or revoked examiner -> strictly 'student' role
@@ -498,14 +534,17 @@ export async function ensureUserProfile(
           updatedAt: serverTimestamp(),
         });
       }
-      return mapUserProfileFromData(
-        user.uid,
-        emailLower,
-        defaultDisplayName,
-        data,
-        'student',
-        'none'
-      );
+      return {
+        profile: mapUserProfileFromData(
+          user.uid,
+          emailLower,
+          defaultDisplayName,
+          data,
+          'student',
+          'none'
+        ),
+        synced: true,
+      };
     }
 
     await setDoc(userRef, {
@@ -528,52 +567,127 @@ export async function ensureUserProfile(
     });
 
     return {
-      uid: user.uid,
-      email: emailLower,
-      displayName: defaultDisplayName,
-      role: 'student',
-      examinerStatus: 'none',
-      aiCredits: FREE_AI_DIAGNOSTIC_CREDITS,
-      humanCredits: 0,
-      credits: FREE_AI_DIAGNOSTIC_CREDITS,
-      freeEnglishDiagnosticUsed: false,
-      freeMathsDiagnosticUsed: false,
-      hasPurchasedAiPack: false,
-      referralCode: ownReferralCode,
-      referredByCode: effectiveReferredBy,
-      notifyOnScriptMarked: false,
+      profile: {
+        uid: user.uid,
+        email: emailLower,
+        displayName: defaultDisplayName,
+        role: 'student',
+        examinerStatus: 'none',
+        aiCredits: FREE_AI_DIAGNOSTIC_CREDITS,
+        humanCredits: 0,
+        credits: FREE_AI_DIAGNOSTIC_CREDITS,
+        freeEnglishDiagnosticUsed: false,
+        freeMathsDiagnosticUsed: false,
+        hasPurchasedAiPack: false,
+        referralCode: ownReferralCode,
+        referredByCode: effectiveReferredBy,
+        notifyOnScriptMarked: false,
+      },
+      synced: true,
     };
   } catch (err) {
+    if (!user.emailVerified) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('permission') || msg.includes('insufficient')) {
+        throw new Error(
+          'Your Google account email is not verified yet. Please verify your email in Google settings and try again.'
+        );
+      }
+    }
     if (isFirestoreOfflineError(err) || !isBrowserOnline()) {
       try {
         const cachedSnap = await getDocFromCache(userRef);
         if (cachedSnap.exists()) {
           const data = cachedSnap.data() as Record<string, unknown>;
-          return mapUserProfileFromData(
-            user.uid,
-            emailLower,
-            defaultDisplayName,
-            data,
-            adminAccount ? 'admin' : undefined
-          );
+          return {
+            profile: mapUserProfileFromData(
+              user.uid,
+              emailLower,
+              defaultDisplayName,
+              data,
+              adminAccount ? 'admin' : undefined
+            ),
+            synced: false,
+          };
         }
       } catch {
-        // Profile not yet cached locally; fall back to Firebase Auth session details
+        // Profile not yet cached locally; fall back to local profile below
+      }
+      if (emailKey) {
+        try {
+          const cachedAuth = await getDocFromCache(doc(db, 'authorizedExaminers', emailKey));
+          if (cachedAuth.exists()) {
+            const rawAuth = cachedAuth.data() as Record<string, unknown>;
+            if (
+              String(rawAuth.email ?? '').toLowerCase() === emailLower &&
+              rawAuth.status !== 'revoked'
+            ) {
+              return {
+                profile: mapUserProfileFromData(
+                  user.uid,
+                  emailLower,
+                  typeof rawAuth.fullName === 'string' ? rawAuth.fullName : defaultDisplayName,
+                  null,
+                  'examiner',
+                  'verified',
+                  {
+                    examinerCode:
+                      typeof rawAuth.examinerCode === 'string'
+                        ? rawAuth.examinerCode
+                        : generateExaminerCode(emailLower),
+                    subjectSpecialty:
+                      rawAuth.subjectSpecialty === 'Core Maths Paper 2'
+                        ? 'Core Maths Paper 2'
+                        : 'English Language Paper 2',
+                  }
+                ),
+                synced: false,
+              };
+            }
+          }
+        } catch {
+          // Ignore cache miss
+        }
       }
       return {
-        uid: user.uid,
-        email: emailLower,
-        displayName: defaultDisplayName,
-        role: adminAccount ? 'admin' : 'student',
-        examinerStatus: 'none',
-        aiCredits: 0,
-        humanCredits: 0,
-        credits: 0,
-        referralCode: ownReferralCode,
-        notifyOnScriptMarked: false,
+        profile: buildFallbackUserProfile(user, pendingReferredByCode),
+        synced: false,
       };
     }
     handleFirestoreError(err, OperationType.WRITE, userPath);
+  }
+}
+
+export async function ensureUserProfile(
+  user: User,
+  pendingReferredByCode?: string | null
+): Promise<UserProfile> {
+  const result = await ensureUserProfileWithStatus(user, pendingReferredByCode);
+  return result.profile;
+}
+
+async function ensureActiveUserDocExists(uid: string): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.uid !== uid) return;
+
+  const userRef = doc(db, 'users', uid);
+  const preSnap = await getDoc(userRef);
+  if (preSnap.exists()) return;
+
+  let pendingRef: string | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      pendingRef = window.localStorage.getItem('redpen_pending_ref_code');
+    } catch {
+      pendingRef = null;
+    }
+  }
+
+  const res = await ensureUserProfileWithStatus(currentUser, pendingRef);
+  if (!res.synced) {
+    throw new Error(
+      'Still connecting to save your new account profile. Please check your connection and try again.'
+    );
   }
 }
 
@@ -1014,6 +1128,7 @@ export function subscribeExaminerScripts(
       );
     },
     (error) => {
+      if (isFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, 'scripts');
     }
   );
@@ -1062,6 +1177,7 @@ export function subscribeExaminers(
       onData(rows);
     },
     (error) => {
+      if (isFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, 'verifiedExaminers');
     }
   );
@@ -1102,6 +1218,7 @@ export function subscribePayoutBatches(
       onData(sortByCreatedDesc(batches).map(({ _createdMs: _unused, ...rest }) => rest));
     },
     (error) => {
+      if (isFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, 'payoutBatches');
     }
   );
@@ -1137,6 +1254,7 @@ export function subscribeSupportTickets(
       onData(sortByCreatedDesc(tickets).map(({ _createdMs: _unused, ...rest }) => rest));
     },
     (error) => {
+      if (isFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, 'supportTickets');
     }
   );
@@ -1242,6 +1360,7 @@ export async function submitScriptTransaction(params: {
   const markingMode: MarkingMode = params.markingMode ?? 'human_verified';
 
   try {
+    await ensureActiveUserDocExists(params.studentUid);
     await runTransaction(db, async (tx) => {
       const userSnap = await tx.get(userRef);
       if (!userSnap.exists()) {
@@ -1389,7 +1508,10 @@ export async function submitScriptTransaction(params: {
   } catch (err) {
     if (
       err instanceof Error &&
-      (err.message.includes('credits') || err.message.includes('free English') || err.message.includes('free Core Maths'))
+      (err.message.includes('credits') ||
+        err.message.includes('free English') ||
+        err.message.includes('free Core Maths') ||
+        err.message.includes('save your new account profile'))
     ) {
       throw err;
     }
@@ -1414,6 +1536,7 @@ export async function upgradeAiScriptToHumanTransaction(params: {
   const scriptRef = doc(db, 'scripts', params.scriptId);
 
   try {
+    await ensureActiveUserDocExists(params.studentUid);
     await runTransaction(db, async (tx) => {
       const userSnap = await tx.get(userRef);
       const scriptSnap = await tx.get(scriptRef);
@@ -1453,9 +1576,16 @@ export async function upgradeAiScriptToHumanTransaction(params: {
   } catch (err) {
     if (
       err instanceof Error &&
-      (err.message.includes('Human Examiner credits') || err.message.includes('already queued'))
+      (err.message.includes('Human Examiner credits') ||
+        err.message.includes('already queued') ||
+        err.message.includes('save your new account profile'))
     ) {
       throw err;
+    }
+    if (isFirestoreOfflineError(err) || !isBrowserOnline()) {
+      throw new Error(
+        'You are currently offline. Reconnect to upgrade this script for Human-Verified WAEC marking.'
+      );
     }
     handleFirestoreError(err, OperationType.UPDATE, `scripts/${params.scriptId}`);
   }
@@ -1768,12 +1898,83 @@ export async function updateMarkedNotificationPreference(
   uid: string,
   enabled: boolean
 ): Promise<void> {
+  const userRef = doc(db, 'users', uid);
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    await updateDoc(userRef, {
       notifyOnScriptMarked: Boolean(enabled),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (code === 'not-found' || msg.includes('no document to update')) {
+      try {
+        await ensureActiveUserDocExists(uid);
+        await updateDoc(userRef, {
+          notifyOnScriptMarked: Boolean(enabled),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      } catch (retryErr) {
+        if (isFirestoreOfflineError(retryErr) || !isBrowserOnline()) {
+          throw new Error(
+            'You are currently offline. Reconnect to save your notification preference.'
+          );
+        }
+        if (retryErr instanceof Error && retryErr.message.includes('save your new account profile')) {
+          throw retryErr;
+        }
+        handleFirestoreError(retryErr, OperationType.UPDATE, `users/${uid}`);
+      }
+    }
+    if (isFirestoreOfflineError(err) || !isBrowserOnline()) {
+      throw new Error(
+        'You are currently offline. Reconnect to save your notification preference.'
+      );
+    }
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
   }
 }
+
+export async function updateUserStudyPreferences(
+  uid: string,
+  educationLevel: EducationLevel,
+  selectedSubject: string
+): Promise<void> {
+  if (!isValidEducationLevel(educationLevel) || !isValidSubjectForLevel(educationLevel, selectedSubject)) {
+    throw new Error('Select a valid education level and subject.');
+  }
+  const userRef = doc(db, 'users', uid);
+  const payload = {
+    educationLevel,
+    selectedSubject,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(userRef, payload);
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (code === 'not-found' || msg.includes('no document to update')) {
+      try {
+        await ensureActiveUserDocExists(uid);
+        await updateDoc(userRef, payload);
+        return;
+      } catch (retryErr) {
+        if (isFirestoreOfflineError(retryErr) || !isBrowserOnline()) {
+          return;
+        }
+        handleFirestoreError(retryErr, OperationType.UPDATE, `users/${uid}`);
+      }
+    }
+    if (isFirestoreOfflineError(err) || !isBrowserOnline()) {
+      return;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+

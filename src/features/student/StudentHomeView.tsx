@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clock,
   FileCheck2,
+  Flame,
   Loader2,
   Sparkles,
   UploadCloud,
@@ -33,6 +34,7 @@ interface StudentHomeViewProps {
   onOpenSettings: () => void;
   onGoToSubmit: () => void;
   onGoToScripts: () => void;
+  onOpenQuickQuiz: () => void;
   onOpenScript: (script: StudentScript) => void;
   onOpenPackCheckout: () => void;
   onOpenReferModal: () => void;
@@ -55,6 +57,7 @@ export function StudentHomeView({
   onOpenSettings,
   onGoToSubmit,
   onGoToScripts,
+  onOpenQuickQuiz,
   onOpenScript,
   onOpenPackCheckout,
   onOpenReferModal,
@@ -161,6 +164,15 @@ export function StudentHomeView({
             <UploadCloud className="w-5 h-5 shrink-0" aria-hidden="true" />
             <span>Submit Paper 2 Script</span>
             <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenQuickQuiz}
+            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-[#D32F2F]/30 bg-[#FFF5F5] hover:bg-[#FFEBEE] text-[#B71C1C] text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.97] transition-transform duration-100"
+          >
+            <Flame className="w-4 h-4 shrink-0 text-[#D32F2F]" aria-hidden="true" />
+            <span>5-Min Quick Quiz Sprint</span>
           </button>
 
           <button
